@@ -28,34 +28,48 @@ def ime(tag):
     o=sh('dumpsys input_method'); print('-- 鍵盤',tag,re.findall(r'mInputShown=\w+|mCurTokenDisplayId=\d+',o)[:3],
       [l.strip() for l in sh('dumpsys window displays').splitlines() if 'mCurrentFocus' in l or 'mTopFocusedDisplayId' in l])
 
+
+def lay():
+    o=subprocess.run(['adb','logcat','-d','-s','Workbench:I'],capture_output=True,text=True).stdout
+    L=[l for l in o.splitlines() if 'layout ' in l]
+    if not L: return {}
+    d={}
+    for kv in L[-1].split('layout ')[1].strip().split(';'):
+        k,v=kv.split('=')
+        if v!='none': d[k]=list(map(int,v.split(',')))
+    return d
+S='com.android.settings'; C='com.google.android.contacts'; K='com.google.android.deskclock'; F='com.google.android.documentsui'
+def ptap(k):
+    b=lay().get(k); print('點',k,b)
+    if b: x,y=(b if len(b)==2 else mid(b)); sh(f'input -d 0 tap {x} {y}')
+def order(t): print('== 順序',t,lay())
+
+print(sh('pm list packages | grep -E "deskclock|documentsui|contacts|calculator|messaging"'))
 sh('am start -n tw.local.workbench/.MainActivity'); time.sleep(5)
 tap('啟用工作台'); time.sleep(2)
 sh('am start -a android.settings.SETTINGS'); time.sleep(3)
-sh('am start -a android.intent.action.MAIN -c android.intent.category.APP_CALENDAR'); time.sleep(3)
-sh('am start -a android.intent.action.MAIN -c android.intent.category.APP_CONTACTS'); time.sleep(4)
-x,y=corner(); swipe(x,y,x-300,y-200); time.sleep(.6); shot('04_opening'); time.sleep(6); shot('05_open'); tasks('打開後')
-tap('Settings'); time.sleep(.1); shot('06_swapping'); time.sleep(2); shot('07_swapped'); tasks('換位後'); ime('換位後')
-mx=1500; my=800
-swipe(mx,1100,mx,500,300); time.sleep(2); shot('08_scrolled')
-tap('Contacts'); time.sleep(2)
-b=box('Contacts'); print('contacts',b)
-W=b[2]-b[0] if b else 2000; L=b[0] if b else 500; T=b[1] if b else 80
-sh(f'input tap {L+500} {T+130}'); time.sleep(3); shot('09_typing'); ime('點搜尋')
-sh('input keyevent --longpress 0'); 
-# 直接點螢幕鍵盤上的位置兩下，看鍵盤會不會收起來
-sh(f'input tap {L+W//2} {T+1150}'); time.sleep(1); sh(f'input tap {L+W//3} {T+1150}'); time.sleep(2); shot('10_typed'); ime('打字後')
-swipe(5,800,500,800,150); time.sleep(2); shot('11_back'); ime('返回後')
-tap('加入 App'); time.sleep(3); shot('12_picker')
-tap('Clock'); time.sleep(5); shot('13_added'); tasks('加時鐘')
-b=box('Settings')
-if b: x,y=mid(b); swipe(x,y,x-300,y,150); time.sleep(3); shot('14_removed'); tasks('移除設定')
-b=box('Contacts')
-if b: x,y=mid(b); swipe(x,y,x,y,900); time.sleep(1.5); shot('15_menu'); sh('input keyevent 4'); time.sleep(1)
-tap('主視窗選單'); time.sleep(1.5); tap('小窗改放上面'); time.sleep(3); shot('16_top')
-tap('主視窗選單'); time.sleep(1.5); tap('小窗改放左邊'); time.sleep(2)
+sh('monkey -p %s -c android.intent.category.LAUNCHER 1'%K); time.sleep(8)
+sh('monkey -p %s -c android.intent.category.LAUNCHER 1'%C); time.sleep(12); shot('03_before'); tasks('打開前')
+x,y=corner(); swipe(x,y,x-300,y-200); time.sleep(.3); shot('04_opening'); time.sleep(7); shot('05_open'); tasks('打開後'); order('打開後')
+ptap(S); time.sleep(.05); shot('06_swapping'); time.sleep(3); shot('07_swapped'); order('換位後'); ime('換位後')
+m=lay().get(S) or [500,100,2500,1500]; mx,my=mid(m)
+swipe(mx,my+300,mx,my-300,300); time.sleep(2); shot('08_scrolled')
+ptap(C); time.sleep(3); b=lay().get(C) or m; L,T=b[0],b[1]; W=b[2]-b[0]; H=b[3]-b[1]
+sh(f'input -d 0 tap {L+500} {T+130}'); time.sleep(4); shot('09_typing'); ime('點搜尋')
+sh(f'input -d 0 tap {L+W//2} {T+H-330}'); time.sleep(1); sh(f'input -d 0 tap {L+W//3} {T+H-330}'); time.sleep(2); shot('10_typed'); ime('打字後')
+swipe(3,800,500,800,150); time.sleep(2); shot('11_back'); ime('返回後')
+swipe(3,800,500,800,150); time.sleep(2); shot('11b_back2'); tasks('返回兩次')
+ptap('plus'); time.sleep(4); shot('12_picker')
+sh('input -d 0 tap 700 480'); time.sleep(7); shot('13_added'); order('加 App'); tasks('加 App')
+b=lay().get(S)
+if b: x,y=mid(b); swipe(x,y,x-300,y,150); time.sleep(3); shot('14_removed'); order('移除設定'); tasks('移除設定')
+b=lay().get(K)
+if b: x,y=mid(b); swipe(x,y,x,y,900); time.sleep(1.5); shot('15_menu'); sh('input -d 0 tap 2500 90'); time.sleep(1)
+ptap('bar'); time.sleep(1.5); shot('16_mainmenu'); b=lay()['bar']; sh(f'input -d 0 tap {b[0]} {b[1]+180}'); time.sleep(3); shot('16b_top'); order('改上面')
 sh('settings put system accelerometer_rotation 0; settings put system user_rotation 1'); time.sleep(5); shot('17_portrait')
 sh('settings put system user_rotation 0'); time.sleep(5); shot('18_landscape')
-sh('input keyevent 3'); time.sleep(3); shot('19_home'); tasks('按首頁')
-x,y=corner(); swipe(x,y,x-300,y-200); time.sleep(4); shot('20_again'); tasks('再滑進來')
-b=box('Clock'); print('clock',b)
-if b: swipe(b[2]-25,b[3]-25,b[2]+20,b[3]+60,200); time.sleep(.3); shot('21_exiting'); time.sleep(3); shot('22_exit'); tasks('退出後')
+swipe(1280,1597,1280,900,120); time.sleep(3); shot('19_home'); tasks('回首頁')
+x,y=corner(); swipe(x,y,x-300,y-200); time.sleep(4); shot('20_again'); order('再滑進來')
+d=lay(); b=d[next(iter(d))]
+swipe(b[2]-25,b[3]-25,b[2]+20,b[3]+60,200); time.sleep(.3); shot('21_exiting'); time.sleep(4); shot('22_exit'); tasks('退出後')
+print(sh('dumpsys display | grep -c workbench'))

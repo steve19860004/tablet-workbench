@@ -333,6 +333,8 @@ class WorkbenchActivity : Activity() {
         picker?.bringToFront()
         if (glass == null && root.isAttachedToWindow) glass = Glass()
         glass?.place(pl.main)
+        Log.i("Workbench", "layout " + panes.mapIndexed { i, p -> "${p.pkg}=${if (i == 0) pl.main else pl.slots[i - 1]}" }
+            .joinToString(";") + ";plus=" + (free ?: "none") + ";bar=${pl.main.l + pl.main.w / 2},${pl.main.t - Hub.dp(13)}")
     }
 
     /** 主視窗裡的 App 被關掉，或被別的地方叫走時，把空的視窗收掉。 */

@@ -2,6 +2,7 @@ package tw.local.workbench
 
 /** 純計算，不碰 Android，方便自動測試。 */
 data class Box(val l: Int, val t: Int, val r: Int, val b: Int) {
+    override fun toString() = "$l,$t,$r,$b"
     val w get() = r - l
     val h get() = b - t
     fun has(x: Float, y: Float) = x >= l && x < r && y >= t && y < b
