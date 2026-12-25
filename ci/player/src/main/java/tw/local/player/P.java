@@ -11,7 +11,7 @@ import android.view.*;
 public class P extends Activity implements SurfaceHolder.Callback {
     MediaPlayer mp; MediaSession ms; AudioManager am; boolean ready; AudioFocusRequest req;
     final Handler h = new Handler(Looper.getMainLooper());
-    void log(String s) { Log.i("Player", s + " pos=" + (mp != null && ready ? mp.getCurrentPosition() : -1)); }
+    void log(String s) { Log.i("Player", getPackageName().substring(9) + " " + s + " pos=" + (mp != null && ready ? mp.getCurrentPosition() : -1)); }
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -30,6 +30,7 @@ public class P extends Activity implements SurfaceHolder.Callback {
             .setOnAudioFocusChangeListener(c -> { log("焦點變化 " + c); if (c < 0) pause("失去音訊焦點"); }).build();
         log("要焦點 " + am.requestAudioFocus(req)); mp.start(); state(PlaybackState.STATE_PLAYING);
     }
+    @Override public boolean onTouchEvent(MotionEvent e) { if (e.getAction() == MotionEvent.ACTION_DOWN) { log("點一下"); play(); } return true; }
     void pause(String why) { log("暫停：" + why); if (mp.isPlaying()) mp.pause(); state(PlaybackState.STATE_PAUSED); }
     @Override public void surfaceCreated(SurfaceHolder s) { log("surfaceCreated"); mp.setDisplay(s); }
     @Override public void surfaceChanged(SurfaceHolder s, int f, int w, int hh) { log("surface " + w + "x" + hh); }

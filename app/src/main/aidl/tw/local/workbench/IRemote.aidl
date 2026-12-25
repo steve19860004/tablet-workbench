@@ -16,5 +16,6 @@ interface IRemote {
     void park(int displayId) = 9;
     String report() = 10;
     oneway void focusDisplay(int displayId) = 11;
+    boolean setQuiet(String pkg, boolean quiet) = 12;
     void destroy() = 16777114;
 }

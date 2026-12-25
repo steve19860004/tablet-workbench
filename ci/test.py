@@ -64,10 +64,6 @@ def pl(t):
     st=re.findall(r'state=PlaybackState \{state=(\w+)',(sh('dumpsys media_session').split('package='+V)+[''])[1][:900])[:1]
     w=re.findall(r'mWakefulness=\w+',sh('dumpsys power'))[:1]
     print('♪',t,st,w,'最後事件：',' '.join(o[-1].split()[1:2]+o[-1].split()[6:]) if o else '',flush=True)
-sh('am start -n tw.local.player/.P'); time.sleep(8); pl('全螢幕')
-sh('monkey -p %s -c android.intent.category.LAUNCHER 1'%C); time.sleep(8); pl('離開後')
-x,y=corner(); swipe(x,y,x-300,y-200); time.sleep(12); order('打開後'); shot('02_open'); pl('小窗')
-
 def ime_log(t0):
     o=subprocess.run(['adb','logcat','-d','-T',t0],capture_output=True,text=True).stdout
     for l in o.splitlines():
@@ -89,6 +85,30 @@ def kbtest(name,rng,verbose):
 def ptap2(k):
     d=lay(); b=d.get(k)
     if b and b[0]<100: x,y=mid(b); sh(f'input -d 0 tap {x} {y}')
-kbtest('video',12,True); pl('打字後')
-sh('am force-stop '+V); time.sleep(5)
-kbtest('novideo',16,True)
+
+A='tw.local.player'; B='tw.local.player2'
+def st(t):
+    o=sh('dumpsys media_session'); r={}
+    for p in (A,B):
+        x=re.search(r'package='+re.escape(p)+r'\n.*?state=PlaybackState \{state=(\w+)',o,re.S); r[p[9:]]=x[1] if x else None
+    print('♪',t,r,'appops:',sh('cmd appops get %s TAKE_AUDIO_FOCUS'%B).strip().replace('\n',' ')[:80],flush=True); return r
+def press(): m=lay(); b=m[next(iter(m))]; x,y=mid(b); sh(f'input -d 0 tap {x} {y}'); time.sleep(3)
+def menu(n): ptap('bar'); time.sleep(1.5); b=lay()['bar']; sh(f'input -d 0 tap {b[0]} {b[1]+26+50+100*n}'); time.sleep(2.5)
+sh(f'am start -n {A}/tw.local.player.P'); time.sleep(6); sh(f'am start -n {B}/tw.local.player.P'); time.sleep(6)
+x,y=corner(); swipe(x,y,x-300,y-200); time.sleep(12); order('打開後'); st('打開後')
+press(); st('① 點播放器2（沒開開關）')
+ptap(A); time.sleep(2); press(); st('② 換到1按播放'); ptap(B); time.sleep(2); press(); st('③ 換回2按播放：1 會被停掉')
+ptap('bar'); time.sleep(1.5); shot('10_menu'); sh('input -d 0 tap 2300 1400'); time.sleep(1)
+menu(3); shot('11_toast'); st('④ 2 打開「不停掉別人的聲音」')
+ptap(A); time.sleep(2); press(); st('⑤ 換到1按播放'); ptap(B); time.sleep(2); press(); st('⑥ 換回2按播放：兩個都要在播')
+time.sleep(20); st('⑦ 20 秒後'); shot('12_both')
+b=lay()[A]; x,y=mid(b); sh(f'input -d 0 swipe {x} {y} {x} {y} 900'); time.sleep(1.5); shot('13_small_menu'); sh('input -d 0 tap 2300 1400'); time.sleep(1)
+b=lay(); b=b[next(iter(b))]; swipe(b[2]-25,b[3]-25,b[2]+20,b[3]+60,200); time.sleep(5); st('⑧ 退出後，設定要還原')
+sh(f'am force-stop {A}; am force-stop {B}'); 
+sh('monkey -p %s -c android.intent.category.LAUNCHER 1'%C); time.sleep(8); x,y=corner(); swipe(x,y,x-300,y-200); time.sleep(12); order('鍵盤測試前')
+if D not in lay():
+    ptap('plus'); time.sleep(4); sh('input -d 0 tap 1280 257'); time.sleep(3); sh('input keyboard -d 0 text phone'); time.sleep(2); sh('input keyboard -d 0 keyevent 66'); time.sleep(6); order('加電話')
+sh(f'am force-stop {A}; am force-stop {B}'); time.sleep(5)
+kbtest('novideo',16,False)
+print(subprocess.run("adb logcat -d -s Player:I | cut -c7-200 | tail -60",shell=True,capture_output=True,text=True).stdout)
+sh('am start -n tw.local.workbench/.MainActivity'); time.sleep(3); shot('20_main')

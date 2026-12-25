@@ -110,6 +110,13 @@ class RemoteService(ctx: Context) : IRemote.Stub() {
 
     override fun focus(taskId: Int) = call(atms, "setFocusedTask", taskId)
 
+    /** 不讓這個 App 拿「音訊焦點」：它照樣能出聲，但不會害別的 App 暫停。還原時交回系統預設。 */
+    override fun setQuiet(pkg: String, quiet: Boolean): Boolean {
+        if (!Regex("[A-Za-z0-9_.]+").matches(pkg)) return false
+        val out = exec("cmd appops set $pkg TAKE_AUDIO_FOCUS ${if (quiet) "ignore" else "default"}")
+        return !out.contains("Error") && !out.contains("Exception")
+    }
+
     /** 跟觸控走同一條排隊的路，保證「先切焦點、再點下去」，鍵盤才會每次都出來。 */
     override fun focusDisplay(displayId: Int) {
         val m = atms.javaClass.methods.firstOrNull { it.name == "focusTopTask" && it.parameterTypes.size == 1 }

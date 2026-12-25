@@ -45,6 +45,7 @@ class WorkbenchActivity : Activity() {
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
         if (Hub.remote == null) { Hub.toast("Shizuku 還沒連線"); finish(); return }
+        Hub.deskOpen = true
         window.setDecorFitsSystemWindows(false)
         window.statusBarColor = Color.TRANSPARENT
         window.navigationBarColor = Color.TRANSPARENT
@@ -112,6 +113,8 @@ class WorkbenchActivity : Activity() {
 
     override fun onDestroy() {
         Hub.showing = false
+        Hub.deskOpen = false
+        Hub.io.execute { if (!Hub.deskOpen) Hub.restoreQuiet() }
         Hub.ui.removeCallbacks(poll)
         glass?.remove()
         panes.forEach { it.closed = true }
@@ -295,6 +298,7 @@ class WorkbenchActivity : Activity() {
             if (p.closed) return@execute
             try {
                 val r = Hub.remote ?: throw IllegalStateException("Shizuku 斷線")
+                if (p.pkg in Hub.quiet) Hub.applyQuiet(p.pkg, true)
                 p.display = r.create(sf, w, h, dpi)
                 p.born = SystemClock.uptimeMillis()
                 val task = if (p.task > 0) p.task else
@@ -330,6 +334,7 @@ class WorkbenchActivity : Activity() {
         a.withEndAction { root.removeView(p.view) }.start()
         val id = p.display
         if (id > 0) { parked += id; Hub.io.execute { runCatching { Hub.remote?.park(id) } } }
+        if (p.pkg in Hub.quiet) Hub.io.execute { Hub.applyQuiet(p.pkg, false) }
         if (panes.isEmpty()) { if (!leaving) finish(); return }
         relayout(true)
         if (wasMain) focusMain()
@@ -566,9 +571,22 @@ class WorkbenchActivity : Activity() {
         val b = pl.slots[i - 1]
         menu(if (pl.side) b.r + Hub.dp(8) else b.l, if (pl.side) b.t else b.b + Hub.dp(8), listOf(
             (if (p.pinned) "取消固定" else "固定（不會被新 App 換掉）") to { p.pinned = !p.pinned; relayout(true); saveGroup() },
+            quietItem(p),
             "全螢幕打開" to { exit(panes.indexOf(p)) },
             "移除" to { close(p) }
         ))
+    }
+
+    /** 兩個 App 都在播時，後開始的會讓前一個暫停。打開這個，它就不會停掉別人。 */
+    private fun quietItem(p: Pane): Pair<String, () -> Unit> {
+        val on = p.pkg in Hub.quiet
+        return ((if (on) "✓ " else "") + "不停掉別人的聲音") to {
+            Hub.io.execute {
+                if (!Hub.applyQuiet(p.pkg, !on)) return@execute Hub.toast("系統不讓改，沒有變更").let {}
+                Hub.quiet = if (on) Hub.quiet - p.pkg else Hub.quiet + p.pkg
+                Hub.toast(if (on) "${label(p.pkg)}：恢復原樣" else "${label(p.pkg)} 不會再停掉別人的聲音")
+            }
+        }
     }
 
     private fun mainMenu() {
@@ -578,6 +596,7 @@ class WorkbenchActivity : Activity() {
             "加入 App" to { showPicker() },
             "全螢幕" to { exit() },
             (if (Hub.side) "小窗改放上面" else "小窗改放左邊") to { Hub.side = !Hub.side; relayout(true) },
+            quietItem(panes[0]),
             "移除這個視窗" to { panes.firstOrNull()?.let { close(it) } ?: Unit }
         ))
     }

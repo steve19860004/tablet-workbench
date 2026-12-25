@@ -26,6 +26,9 @@ object Hub {
     private var binding = false
     val listeners = mutableSetOf<() -> Unit>()
 
+    /** 工作台開著（不一定在畫面上） */
+    @Volatile var deskOpen = false
+
     /** 工作台目前在畫面上 */
     var showing = false
         set(v) { field = v; changed() }
@@ -41,6 +44,26 @@ object Hub {
     var group: List<String>
         get() = prefs.getString("group", "")!!.split(",").filter { it.isNotBlank() }
         set(v) = prefs.edit().putString("group", v.joinToString(",")).apply()
+
+    /** 使用者選了「不停掉別人的聲音」的 App */
+    var quiet: Set<String>
+        get() = prefs.getStringSet("quiet", emptySet())!!.toSet()
+        set(v) = prefs.edit().putStringSet("quiet", v).apply()
+    /** 目前真的改了系統設定、還沒還原的 App；工作台意外中斷時，下次連線靠它還原 */
+    private var quietNow: Set<String>
+        get() = prefs.getStringSet("quietNow", emptySet())!!.toSet()
+        set(v) { prefs.edit().putStringSet("quietNow", v).commit() }
+
+    /** 請在 io 執行緒呼叫 */
+    fun applyQuiet(pkg: String, on: Boolean): Boolean {
+        val r = remote ?: return false
+        if (on) quietNow = quietNow + pkg
+        val ok = runCatching { r.setQuiet(pkg, on) }.getOrDefault(false)
+        if (!on && ok) quietNow = quietNow - pkg
+        return ok
+    }
+
+    fun restoreQuiet() { quietNow.forEach { applyQuiet(it, false) } }
 
     fun init(c: Context) {
         app = c
@@ -60,6 +83,7 @@ object Hub {
         override fun onServiceConnected(n: ComponentName?, b: IBinder?) {
             binding = false
             remote = if (b != null && b.pingBinder()) IRemote.Stub.asInterface(b) else null
+            io.execute { if (!deskOpen) restoreQuiet() }
             ui.post { changed() }
         }
         override fun onServiceDisconnected(n: ComponentName?) {

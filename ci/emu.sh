@@ -1,6 +1,6 @@
 #!/bin/bash
 mkdir -p shots; A="adb shell"
-adb install -r Shizuku.apk; adb install -r app.apk; adb install -r player.apk
+adb install -r Shizuku.apk; adb install -r app.apk; adb install -r player.apk; adb install -r player2.apk
 $A pm grant tw.local.workbench moe.shizuku.manager.permission.API_V23
 $A pm grant tw.local.workbench android.permission.POST_NOTIFICATIONS
 $A appops set tw.local.workbench SYSTEM_ALERT_WINDOW allow
