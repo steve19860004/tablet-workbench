@@ -67,20 +67,28 @@ def pl(t):
 sh('am start -n tw.local.player/.P'); time.sleep(8); pl('全螢幕')
 sh('monkey -p %s -c android.intent.category.LAUNCHER 1'%C); time.sleep(8); pl('離開後')
 x,y=corner(); swipe(x,y,x-300,y-200); time.sleep(12); order('打開後'); shot('02_open'); pl('小窗')
-bad=0
-for n in range(16):
-    who=C if n%2==0 else D
-    if n: ptap(who); time.sleep(1.5 if n<6 else .5)
-    m=lay()[who]; sh(f'input -d 0 tap {m[0]+400} {m[1]+60}'); time.sleep(3); r=kb(); print('⌨',n,who,r[:2],flush=True)
-    if not r[0]: bad+=1; shot('kb_fail_%d'%n)
-    else:
-        if n==3: shot('kb_ok')
-        swipe(3,800,500,800,150); time.sleep(1.5)
-print('⌨ 沒出現',bad,'/ 16'); pl('打字後')
-sh('settings put system screen_off_timeout 30000; svc power stayon false; dumpsys battery unplug'); print(sh('dumpsys power | grep -iE "WAKE_LOCK|mStayOn|mWakefulness="'))
-for k in range(12): time.sleep(15); pl('小窗不碰 %d 秒'%((k+1)*15))
-shot('05_after'); sh('input keyevent 224'); time.sleep(2); pl('叫醒後')
-sh('input keyboard -d 0 keyevent 3'); time.sleep(3); pl('回桌面')
-for k in range(6): time.sleep(15); pl('桌面 %d 秒'%((k+1)*15))
-print(subprocess.run("adb logcat -d -s Player:I | cut -c7-200",shell=True,capture_output=True,text=True).stdout)
 
+def ime_log(t0):
+    o=subprocess.run(['adb','logcat','-d','-T',t0],capture_output=True,text=True).stdout
+    for l in o.splitlines():
+        if re.search(r'ImeTracker|InputMethodManager|mImeWindow|ShowSoftInput|ime_|InsetsController.*ime',l) and not re.search('StatusIcon|Stylus|SystemServerTiming',l): print('      ',l[6:18],l[31:230])
+def kbtest(name,rng,verbose):
+    bad=0; late=0
+    for n in range(rng):
+        who=C if n%2==0 else D
+        t0=sh("date '+%m-%d %H:%M:%S.000'").strip()
+        ptap2(who); time.sleep(1.5 if n%4<2 else .4)
+        m=lay()[who]; sh(f'input -d 0 tap {m[0]+400} {m[1]+60}'); time.sleep(3); r=kb()
+        if not r[0]:
+            time.sleep(4); r2=kb(); bad+=1; late+=r2[0]
+            print('⌨✗',name,n,who.split('.')[-1],'晚點出現' if r2[0] else '一直沒出現',r[1],flush=True)
+            if verbose and bad<=3: ime_log(t0); shot('%s_%d'%(name,n))
+        elif verbose and n==5: print('⌨✓ 正常的樣子'); ime_log(t0)
+        if kb()[0]: swipe(3,800,500,800,150); time.sleep(1.5)
+    print('⌨ 結果',name,'沒出現',bad,'/',rng,'其中晚點出現',late,flush=True)
+def ptap2(k):
+    d=lay(); b=d.get(k)
+    if b and b[0]<100: x,y=mid(b); sh(f'input -d 0 tap {x} {y}')
+kbtest('video',12,True); pl('打字後')
+sh('am force-stop '+V); time.sleep(5)
+kbtest('novideo',16,True)
