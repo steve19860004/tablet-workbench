@@ -113,7 +113,7 @@ class MainActivity : Activity() {
             r.addView(text(b, 16f), LinearLayout.LayoutParams(0, -2, 1f))
             root.addView(r)
         }
-        root.addView(text("銀行、Netflix 這類禁止截圖的 App，放進工作台可能會是黑畫面。", 13f, 0xFF93A1AB.toInt())
+        root.addView(text("銀行、Netflix 這類禁止截圖的 App，放進工作台可能會是黑畫面。\n系統的「設定」會擋掉右下角手勢，這時可以從通知按「打開工作台」。", 13f, 0xFF93A1AB.toInt())
             .apply { setPadding(0, Hub.dp(18), 0, 0) })
         root.addView(text("版本 " + packageManager.getPackageInfo(packageName, 0).versionName, 13f, 0xFF93A1AB.toInt()))
     }

@@ -145,7 +145,7 @@ class WorkbenchActivity : Activity() {
             // 小窗：先放上次那一組；第一次用就放最近開過的
             val saved = Hub.group
             val list = if (saved.isNotEmpty()) saved else Hub.tasks()
-                .filter { it.display == 0 && it.type == "standard" && it.pkg != packageName }
+                .filter { it.display == 0 && it.type == "standard" && it.pkg != packageName && it.pkg != "com.android.settings" }
                 .map { it.pkg }.distinct().filter { it != pkg }.take(3)
             Hub.ui.post {
                 if (isFinishing) return@post
@@ -555,23 +555,56 @@ class WorkbenchActivity : Activity() {
     }.getOrDefault(pkg)
 
     private fun smallMenu(p: Pane) {
-        val m = PopupMenu(this, p.view)
-        m.menu.add(if (p.pinned) "取消固定" else "固定（加新 App 時不會被換掉）").setOnMenuItemClickListener {
-            p.pinned = !p.pinned; relayout(true); saveGroup(); true
-        }
-        m.menu.add("全螢幕打開").setOnMenuItemClickListener { exit(panes.indexOf(p)); true }
-        m.menu.add("移除").setOnMenuItemClickListener { close(p); true }
-        m.show()
+        val pl = plan ?: return
+        val i = panes.indexOf(p)
+        if (i < 1) return
+        val b = pl.slots[i - 1]
+        menu(if (pl.side) b.r + Hub.dp(8) else b.l, if (pl.side) b.t else b.b + Hub.dp(8), listOf(
+            (if (p.pinned) "取消固定" else "固定（不會被新 App 換掉）") to { p.pinned = !p.pinned; relayout(true); saveGroup() },
+            "全螢幕打開" to { exit(panes.indexOf(p)) },
+            "移除" to { close(p) }
+        ))
     }
 
     private fun mainMenu() {
-        val m = PopupMenu(this, bar)
-        m.menu.add("全螢幕").setOnMenuItemClickListener { exit(); true }
-        m.menu.add(if (Hub.side) "小窗改放上面" else "小窗改放左邊").setOnMenuItemClickListener {
-            Hub.side = !Hub.side; relayout(true); true
+        val pl = plan ?: return
+        if (panes.isEmpty()) return
+        menu(pl.main.l + pl.main.w / 2 - Hub.dp(110), pl.main.t, listOf(
+            "全螢幕" to { exit() },
+            (if (Hub.side) "小窗改放上面" else "小窗改放左邊") to { Hub.side = !Hub.side; relayout(true) },
+            "移除這個視窗" to { panes.firstOrNull()?.let { close(it) } ?: Unit }
+        ))
+    }
+
+    private fun menu(x: Int, y: Int, items: List<Pair<String, () -> Unit>>) {
+        if (picker != null) return
+        val layer = FrameLayout(this).apply { setOnClickListener { closePicker() } }
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; elevation = Hub.dp(12).toFloat()
+            background = GradientDrawable().apply { setColor(0xFF33424D.toInt()); cornerRadius = Hub.dp(14).toFloat() }
+            clipToOutline = true
         }
-        m.menu.add("關閉這個視窗").setOnMenuItemClickListener { panes.firstOrNull()?.let { close(it) }; true }
-        m.show()
+        val tv = android.util.TypedValue()
+        theme.resolveAttribute(android.R.attr.selectableItemBackground, tv, true)
+        items.forEach { (t, f) ->
+            card.addView(TextView(this).apply {
+                text = t; textSize = 16f; setTextColor(Color.WHITE); gravity = Gravity.CENTER_VERTICAL
+                setPadding(Hub.dp(18), 0, Hub.dp(18), 0); setBackgroundResource(tv.resourceId)
+                setOnClickListener { closePicker(); f() }
+            }, LinearLayout.LayoutParams(-1, Hub.dp(50)))
+        }
+        val w = Hub.dp(240)
+        layer.addView(card, FrameLayout.LayoutParams(w, -2).apply {
+            leftMargin = x.coerceIn(0, root.width - w); topMargin = y.coerceIn(0, root.height - Hub.dp(50) * items.size)
+        })
+        openLayer(layer)
+    }
+
+    private fun openLayer(v: View) {
+        root.addView(v, FrameLayout.LayoutParams(-1, -1))
+        picker = v
+        glass?.show(false)
+        v.alpha = 0f; v.animate().alpha(1f).setDuration(140).start()
     }
 
     private class Item(val pkg: String, val name: String, val icon: android.graphics.drawable.Drawable)
@@ -593,10 +626,7 @@ class WorkbenchActivity : Activity() {
         card.addView(grid, LinearLayout.LayoutParams(-1, 0, 1f))
         dim.addView(card, FrameLayout.LayoutParams(
             minOf(root.width * 8 / 10, Hub.dp(720)), minOf(root.height * 8 / 10, Hub.dp(620)), Gravity.CENTER))
-        root.addView(dim, FrameLayout.LayoutParams(-1, -1))
-        picker = dim
-        glass?.show(false)
-        dim.alpha = 0f; dim.animate().alpha(1f).setDuration(160).start()
+        openLayer(dim)
         val used = panes.map { it.pkg }.toSet()
         Thread {
             val recent = Hub.tasks().map { it.pkg }.distinct()
@@ -627,7 +657,7 @@ class WorkbenchActivity : Activity() {
         picker = null
         glass?.show(true)
         v.animate().alpha(0f).setDuration(140).withEndAction { root.removeView(v) }.start()
-        if (panes.isEmpty()) finish()
+        if (panes.isEmpty()) root.post { if (panes.isEmpty() && !leaving) finish() }
     }
 
     private inner class Apps(val list: List<Item>) : BaseAdapter() {

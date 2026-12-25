@@ -31,7 +31,10 @@ class TriggerService : Service() {
         val open = PendingIntent.getActivity(this, 1, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val n = Notification.Builder(this, "on").setSmallIcon(android.R.drawable.ic_menu_view)
             .setContentTitle("平板工作台").setContentText("從右下角往內滑就能打開")
-            .setContentIntent(open).setOngoing(true).build()
+            .setContentIntent(open).setOngoing(true)
+            .addAction(Notification.Action.Builder(null, "打開工作台", PendingIntent.getService(this, 2,
+                Intent(this, TriggerService::class.java).setAction("open"), PendingIntent.FLAG_IMMUTABLE)).build())
+            .build()
         if (Build.VERSION.SDK_INT >= 34) startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
         else startForeground(1, n)
         Hub.listeners += listener
@@ -39,7 +42,10 @@ class TriggerService : Service() {
         update()
     }
 
-    override fun onStartCommand(i: Intent?, f: Int, id: Int) = START_STICKY
+    override fun onStartCommand(i: Intent?, f: Int, id: Int): Int {
+        if (i?.action == "open") open()
+        return START_STICKY
+    }
 
     override fun onDestroy() { Hub.listeners -= listener; hide(); super.onDestroy() }
 
