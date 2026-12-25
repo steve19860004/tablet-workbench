@@ -502,6 +502,12 @@ class WorkbenchActivity : Activity() {
             p.view.animate().scaleX(k).scaleY(k).setDuration(120).start()
         }
 
+        private fun track(pl: Plan, dx: Float, dy: Float) {
+            if (moved || hypot(dx, dy) <= slop) return
+            moved = true; Hub.ui.removeCallbacks(long)
+            swipe = !drag && (if (pl.side) dx < 0 && abs(dx) > abs(dy) else dy < 0 && abs(dy) > abs(dx))
+        }
+
         override fun onTouch(v: View, e: MotionEvent): Boolean {
             val pl = plan ?: return true
             val at = panes.indexOf(p)
@@ -514,10 +520,7 @@ class WorkbenchActivity : Activity() {
                     Hub.ui.postDelayed(long, 380)
                 }
                 MotionEvent.ACTION_MOVE -> {
-                    if (!moved && hypot(dx, dy) > slop) {
-                        moved = true; Hub.ui.removeCallbacks(long)
-                        swipe = !drag && (if (pl.side) dx < 0 && abs(dx) > abs(dy) else dy < 0 && abs(dy) > abs(dx))
-                    }
+                    track(pl, dx, dy)
                     if (drag) { v.x = vx + dx; v.y = vy + dy }
                     else if (swipe) {
                         val d = if (pl.side) minOf(dx, 0f) else minOf(dy, 0f)
@@ -527,6 +530,7 @@ class WorkbenchActivity : Activity() {
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     down = false; Hub.ui.removeCallbacks(long)
+                    track(pl, dx, dy) // 滑很快時可能沒收到中間的移動，放開時再算一次
                     val up = e.actionMasked == MotionEvent.ACTION_UP
                     when {
                         up && drag && !moved -> { relayout(true); smallMenu(p) }
@@ -570,6 +574,7 @@ class WorkbenchActivity : Activity() {
         val pl = plan ?: return
         if (panes.isEmpty()) return
         menu(pl.main.l + pl.main.w / 2 - Hub.dp(110), pl.main.t, listOf(
+            "加入 App" to { showPicker() },
             "全螢幕" to { exit() },
             (if (Hub.side) "小窗改放上面" else "小窗改放左邊") to { Hub.side = !Hub.side; relayout(true) },
             "移除這個視窗" to { panes.firstOrNull()?.let { close(it) } ?: Unit }
