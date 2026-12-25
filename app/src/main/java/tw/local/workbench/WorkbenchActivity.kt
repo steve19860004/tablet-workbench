@@ -30,6 +30,8 @@ class WorkbenchActivity : Activity() {
     }
 
     private val panes = mutableListOf<Pane>()
+    /** 已從工作台移除、但 App 還活著的螢幕 */
+    private val parked = java.util.concurrent.CopyOnWriteArraySet<Int>()
     private lateinit var root: FrameLayout
     private lateinit var bar: TextView
     private lateinit var plus: TextView
@@ -112,9 +114,14 @@ class WorkbenchActivity : Activity() {
         Hub.showing = false
         Hub.ui.removeCallbacks(poll)
         glass?.remove()
-        val ids = panes.map { it.display }.filter { it > 0 }
         panes.forEach { it.closed = true }
-        if (ids.isNotEmpty()) Hub.io.execute { ids.forEach { runCatching { Hub.remote?.release(it) } } }
+        val ids = panes.map { it.display }.filter { it > 0 } + parked
+        parked.clear()
+        if (ids.isNotEmpty()) Hub.io.execute {
+            // 不是用手勢退出（例如從最近使用滑掉）：App 放回背景，畫面停在桌面
+            letGo(ids)
+            runCatching { Hub.remote?.exec("am start -a android.intent.action.MAIN -c android.intent.category.HOME --display 0") }
+        }
         super.onDestroy()
     }
 
@@ -176,19 +183,59 @@ class WorkbenchActivity : Activity() {
         Log.i("Workbench", "exit")
         if (Build.VERSION.SDK_INT >= 30) setTranslucent(true)
         Hub.ui.postDelayed({
+            // App 搬回平板時會閃過別的畫面，先用同一張畫面蓋住，搬好再淡出
+            val cover = cover(keep)
             Hub.io.execute {
                 val r = Hub.remote
                 val task = keep?.let { k -> Hub.tasks().firstOrNull { it.display == k.display }?.id }
-                if (task != null) runCatching { r?.exec("am display move-stack $task 0") }
-                all.forEach { it.closed = true; if (it.display > 0) runCatching { r?.release(it.display) } }
-                if (task != null) runCatching { r?.front(task) }
+                all.forEach { it.closed = true }
+                letGo(all.filter { it !== keep }.map { it.display }.filter { it > 0 } + parked)
+                parked.clear()
+                if (task != null) {
+                    runCatching { r?.exec("am display move-stack $task 0"); r?.front(task) }
+                    waitFor { t -> t.firstOrNull { it.display == 0 }?.id == task }
+                }
+                if (keep != null && keep.display > 0) runCatching { r?.release(keep.display) }
                 Hub.ui.post {
                     panes.clear()
                     finish()
-                    @Suppress("DEPRECATION") overridePendingTransition(0, android.R.anim.fade_out)
+                    @Suppress("DEPRECATION") overridePendingTransition(0, 0)
+                    cover?.animate()?.alpha(0f)?.setStartDelay(250)?.setDuration(180)
+                        ?.withEndAction { runCatching { overlayWm.removeViewImmediate(cover) } }?.start()
                 }
             }
-        }, 200)
+        }, 220)
+    }
+
+    private val overlayWm get() = Hub.app.getSystemService(WindowManager::class.java)
+
+    private fun cover(p: Pane?): View? {
+        val bmp = p?.tex?.bitmap ?: return null
+        val v = ImageView(Hub.app).apply { setImageBitmap(bmp); scaleType = ImageView.ScaleType.FIT_XY }
+        val lp = WindowManager.LayoutParams(
+            -1, -1, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+                WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
+            PixelFormat.TRANSLUCENT
+        ).apply { fitInsetsTypes = 0
+            layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS }
+        return if (runCatching { overlayWm.addView(v, lp) }.isSuccess) v else null
+    }
+
+    /** 放掉螢幕，並等裡面的 App 真的都回到平板（系統是慢慢搬的）。背景執行緒用。 */
+    private fun letGo(ids: List<Int>) {
+        if (ids.isEmpty()) return
+        ids.forEach { runCatching { Hub.remote?.release(it) } }
+        waitFor { t -> t.none { it.display in ids } }
+    }
+
+    private fun waitFor(ok: (List<TaskInfo>) -> Boolean) {
+        for (i in 0 until 20) {
+            val t = Hub.tasks()
+            if (t.isNotEmpty() && ok(t)) return
+            Thread.sleep(50)
+        }
     }
 
     // ── 視窗 ─────────────────────────────
@@ -249,7 +296,9 @@ class WorkbenchActivity : Activity() {
                 p.display = r.create(sf, w, h, dpi)
                 p.born = SystemClock.uptimeMillis()
                 val task = if (p.task > 0) p.task else
-                    Hub.tasks().firstOrNull { it.pkg == p.pkg && it.display == 0 && it.type == "standard" }?.id ?: -1
+                    Hub.tasks().firstOrNull {
+                        it.pkg == p.pkg && it.type == "standard" && (it.display == 0 || it.display in parked)
+                    }?.id ?: -1
                 val out = if (task > 0) r.exec("am display move-stack $task ${p.display}") else {
                     val c = packageManager.getLaunchIntentForPackage(p.pkg)!!.component!!.flattenToString()
                     r.exec("am start --display ${p.display} -a android.intent.action.MAIN " +
@@ -276,7 +325,7 @@ class WorkbenchActivity : Activity() {
         if (plan?.side == true) a.translationXBy(-Hub.dp(120).toFloat()) else a.translationYBy(-Hub.dp(120).toFloat())
         a.withEndAction { root.removeView(p.view) }.start()
         val id = p.display
-        if (id > 0) Hub.io.execute { runCatching { Hub.remote?.release(id) } }
+        if (id > 0) { parked += id; Hub.io.execute { runCatching { Hub.remote?.park(id) } } }
         if (panes.isEmpty()) { if (!leaving) finish(); return }
         relayout(true)
         if (wasMain) focusMain()
@@ -358,6 +407,9 @@ class WorkbenchActivity : Activity() {
                 return@execute
             }
             val t = Hub.tasks()
+            if (t.isNotEmpty()) parked.filter { d -> t.none { it.display == d } }.forEach { d ->
+                parked -= d; runCatching { Hub.remote?.release(d) }
+            }
             Hub.ui.post {
                 if (leaving || t.isEmpty()) return@post
                 val now = SystemClock.uptimeMillis()

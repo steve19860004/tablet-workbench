@@ -74,6 +74,9 @@ class RemoteService(ctx: Context) : IRemote.Stub() {
 
     override fun release(displayId: Int) { displays.remove(displayId)?.release() }
 
+    /** 關掉畫面但留著 App，等退出工作台時再一起放回平板 */
+    override fun park(displayId: Int) { displays[displayId]?.surface = null }
+
     override fun touch(displayId: Int, e: MotionEvent) = inject(displayId, e)
 
     override fun key(displayId: Int, code: Int) {

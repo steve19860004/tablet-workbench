@@ -47,7 +47,7 @@ def order(t): print('== 順序',t,lay())
 print(sh('pm list packages | grep -E "deskclock|documentsui|contacts|calculator|messaging"'))
 sh('am start -n tw.local.workbench/.MainActivity'); time.sleep(5)
 tap('啟用工作台'); time.sleep(2)
-sh('am start -a android.settings.SETTINGS'); time.sleep(3)
+sh('settings put secure show_ime_with_hard_keyboard 1'); sh('am start -a android.settings.SETTINGS'); time.sleep(3)
 sh('monkey -p %s -c android.intent.category.LAUNCHER 1'%K); time.sleep(8)
 sh('monkey -p %s -c android.intent.category.LAUNCHER 1'%C); time.sleep(12); shot('03_before'); tasks('打開前')
 x,y=corner(); swipe(x,y,x-300,y-200); shot('04_opening'); shot('04b'); time.sleep(7); shot('05_open'); tasks('打開後'); order('打開後')
@@ -68,10 +68,15 @@ ptap('plus'); time.sleep(4); sh('input -d 0 tap 697 325'); time.sleep(6); order(
 d=lay(); k=list(d)[1]; b=d[k]
 if b[0]<100: x,y=mid(b); swipe(x,y,x,y,900); time.sleep(1.5); shot('15_menu'); sh('input -d 0 keyevent 4'); time.sleep(1)
 ptap('bar'); time.sleep(1.5); shot('16_mainmenu'); b=lay()['bar']; sh(f'input -d 0 tap {b[0]} {b[1]+180}'); time.sleep(3); shot('16b_top'); order('改上面')
+ptap('bar'); time.sleep(1.5); b=lay()['bar']; sh(f'input -d 0 tap {b[0]} {b[1]+180}'); time.sleep(3)
 sh('settings put system accelerometer_rotation 0; settings put system user_rotation 1'); time.sleep(5); shot('17_portrait')
 sh('settings put system user_rotation 0'); time.sleep(5); shot('18_landscape')
 sh('input keyboard -d 0 keyevent 3'); time.sleep(4); shot('19_home'); tasks('回首頁')
 x,y=corner(); swipe(x,y,x-300,y-200); time.sleep(4); shot('20_again'); order('再滑進來')
-d=lay(); b=d[next(iter(d))]
-swipe(b[2]-25,b[3]-25,b[2]+20,b[3]+60,200); time.sleep(.3); shot('21_exiting'); time.sleep(4); shot('22_exit'); tasks('退出後')
-print(sh('dumpsys display | grep -c workbench'))
+d=lay(); ks=[k for k in d if k not in('plus','bar')]; b=d[ks[0]]; print('主視窗是',ks[0])
+swipe(b[2]-25,b[3]-25,b[2]+20,b[3]+60,200); shot('21a'); shot('21b'); time.sleep(4); shot('22_exit'); tasks('退出後')
+x,y=corner(); swipe(x,y,x-300,y-200); time.sleep(7); shot('23_third'); order('第三次打開')
+# 回桌面後，從桌面點工作台裡的 App，要能正常打開
+sh('input keyboard -d 0 keyevent 3'); time.sleep(4); d=lay(); ks=[k for k in d if k not in('plus','bar')]; print('從桌面開',ks[1])
+c=sh(f'cmd package resolve-activity --brief -c android.intent.category.LAUNCHER {ks[1]}').split()[-1]
+sh(f'am start --display 0 -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -f 0x10200000 -n {c}'); time.sleep(4); shot('24_fromhome'); tasks('從桌面開')

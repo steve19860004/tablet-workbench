@@ -13,5 +13,6 @@ interface IRemote {
     String exec(String cmd) = 6;
     void front(int taskId) = 7;
     void focus(int taskId) = 8;
+    void park(int displayId) = 9;
     void destroy() = 16777114;
 }
