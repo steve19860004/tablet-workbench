@@ -1,0 +1,589 @@
+package tw.local.workbench
+
+import android.app.Activity
+import android.content.Context
+import android.content.Intent
+import android.content.res.Configuration
+import android.graphics.*
+import android.graphics.drawable.GradientDrawable
+import android.os.Build
+import android.os.Bundle
+import android.os.SystemClock
+import android.util.Log
+import android.view.*
+import android.view.animation.PathInterpolator
+import android.widget.*
+import kotlin.math.abs
+import kotlin.math.hypot
+
+/** 工作台畫面：panes[0] 是主視窗，其餘是小窗。 */
+class WorkbenchActivity : Activity() {
+    private inner class Pane(var pkg: String, var task: Int, var pinned: Boolean) {
+        var display = -1
+        var born = SystemClock.uptimeMillis()
+        var closed = false
+        val tex = TextureView(this@WorkbenchActivity)
+        val icon = ImageView(this@WorkbenchActivity)
+        val pin = View(this@WorkbenchActivity)
+        val view = FrameLayout(this@WorkbenchActivity)
+        var surface: Surface? = null
+    }
+
+    private val panes = mutableListOf<Pane>()
+    private lateinit var root: FrameLayout
+    private lateinit var bar: TextView
+    private lateinit var plus: TextView
+    private lateinit var cornerMark: View
+    private var plan: Plan? = null
+    private var picker: View? = null
+    private var glass: Glass? = null
+    private var leaving = false
+    private val ease = PathInterpolator(0.2f, 0f, 0f, 1f)
+
+    override fun onCreate(b: Bundle?) {
+        super.onCreate(b)
+        if (Hub.remote == null) { Hub.toast("Shizuku 還沒連線"); finish(); return }
+        window.setDecorFitsSystemWindows(false)
+        window.statusBarColor = Color.TRANSPARENT
+        window.navigationBarColor = Color.TRANSPARENT
+        root = FrameLayout(this).apply {
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TL_BR, intArrayOf(0xFF26323B.toInt(), 0xFF11171C.toInt())
+            )
+            clipChildren = false
+        }
+        bar = TextView(this).apply {
+            text = "•••"; textSize = 16f; gravity = Gravity.CENTER; setTextColor(0xCCFFFFFF.toInt())
+            includeFontPadding = false; contentDescription = "主視窗選單"
+            setOnClickListener { mainMenu() }
+        }
+        plus = TextView(this).apply {
+            text = "＋"; textSize = 30f; gravity = Gravity.CENTER; setTextColor(0xCCFFFFFF.toInt())
+            background = GradientDrawable().apply { setColor(0x1FFFFFFF); cornerRadius = Hub.dp(12).toFloat() }
+            contentDescription = "加入 App"
+            setOnClickListener { showPicker() }
+        }
+        cornerMark = object : View(this) {
+            val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND
+                strokeWidth = Hub.dp(4).toFloat(); color = 0xE6FFFFFF.toInt()
+            }
+            override fun onDraw(c: Canvas) {
+                val m = p.strokeWidth
+                c.drawArc(m - width, m - height, width - m, height - m, 12f, 66f, false, p)
+            }
+        }
+        root.addView(bar); root.addView(plus)
+        setContentView(root)
+        root.setOnApplyWindowInsetsListener { _, i -> root.post { relayout(false) }; i }
+        root.addOnLayoutChangeListener { _, l, t, r, bt, ol, ot, or, ob ->
+            if (r - l != or - ol || bt - t != ob - ot) root.post { relayout(false) }
+        }
+        if (Build.VERSION.SDK_INT >= 33) onBackInvokedDispatcher.registerOnBackInvokedCallback(0) { back() }
+        root.post { relayout(false); enter(intent) }
+    }
+
+    @Deprecated("Android 12 以下用")
+    override fun onBackPressed() = back()
+
+    private fun back() {
+        if (picker != null) { closePicker(); return }
+        panes.firstOrNull()?.let { p -> Hub.io.execute { runCatching { Hub.remote?.key(p.display, KeyEvent.KEYCODE_BACK) } } }
+    }
+
+    override fun onNewIntent(i: Intent) { super.onNewIntent(i); setIntent(i); enter(i) }
+
+    override fun onResume() {
+        super.onResume()
+        if (leaving || isFinishing) return
+        Hub.showing = true
+        Hub.ui.removeCallbacks(poll); Hub.ui.postDelayed(poll, 2000)
+        focusMain()
+    }
+
+    override fun onStop() { super.onStop(); Hub.showing = false; Hub.ui.removeCallbacks(poll) }
+
+    override fun onDestroy() {
+        Hub.showing = false
+        Hub.ui.removeCallbacks(poll)
+        glass?.remove()
+        val ids = panes.map { it.display }.filter { it > 0 }
+        panes.forEach { it.closed = true }
+        if (ids.isNotEmpty()) Hub.io.execute { ids.forEach { runCatching { Hub.remote?.release(it) } } }
+        super.onDestroy()
+    }
+
+    override fun onConfigurationChanged(c: Configuration) {
+        super.onConfigurationChanged(c); root.post { relayout(false) }
+    }
+
+    // ── 進出 ─────────────────────────────
+
+    private fun enter(i: Intent) {
+        val task = i.getIntExtra("task", -1)
+        val pkg = i.getStringExtra("pkg")
+        i.removeExtra("task"); i.removeExtra("pkg")
+        val first = panes.isEmpty()
+        if (pkg != null) {
+            val old = panes.indexOfFirst { it.pkg == pkg }
+            if (old > 0) { makeMain(old) } else if (old < 0) add(pkg, task, false, true)
+        }
+        if (!first) return
+        Hub.io.execute {
+            // 小窗：先放上次那一組；第一次用就放最近開過的
+            val saved = Hub.group
+            val list = if (saved.isNotEmpty()) saved else Hub.tasks()
+                .filter { it.display == 0 && it.type == "standard" && it.pkg != packageName }
+                .map { it.pkg }.distinct().filter { it != pkg }.take(3)
+            Hub.ui.post {
+                if (isFinishing) return@post
+                list.filter { it.removePrefix("!") != pkg }.take(Plan.MAX_SMALL).forEach {
+                    val p = it.removePrefix("!")
+                    if (packageManager.getLaunchIntentForPackage(p) != null) add(p, -1, it.startsWith("!"), false)
+                }
+                if (panes.isEmpty()) showPicker()
+            }
+        }
+    }
+
+    private fun saveGroup() {
+        if (panes.isNotEmpty()) Hub.group = panes.drop(1).map { (if (it.pinned) "!" else "") + it.pkg }
+    }
+
+    /** 結束工作台，主視窗的 App 回到全螢幕。 */
+    private fun exit(full: Int = 0) {
+        if (leaving) return
+        leaving = true
+        saveGroup()
+        glass?.remove(); glass = null
+        val keep = panes.getOrNull(full)
+        val v = keep?.view
+        plus.animate().alpha(0f).duration = 150
+        bar.animate().alpha(0f).duration = 150
+        cornerMark.animate().alpha(0f).duration = 150
+        panes.filter { it !== keep }.forEach { it.view.animate().alpha(0f).setDuration(150).start() }
+        if (v != null) {
+            val s = root.width.toFloat() / plan!!.main.w
+            v.animate().x(0f).y(0f).scaleX(s).scaleY(root.height.toFloat() / plan!!.main.h)
+                .setDuration(220).setInterpolator(ease).start()
+        }
+        val all = panes.toList()
+        Hub.ui.postDelayed({
+            Hub.io.execute {
+                val r = Hub.remote
+                val task = keep?.let { k -> Hub.tasks().firstOrNull { it.display == k.display }?.id }
+                if (task != null) runCatching { r?.exec("am display move-stack $task 0") }
+                all.forEach { it.closed = true; if (it.display > 0) runCatching { r?.release(it.display) } }
+                if (task != null) runCatching { r?.front(task) }
+                Hub.ui.post {
+                    panes.clear()
+                    finish()
+                    @Suppress("DEPRECATION") overridePendingTransition(0, android.R.anim.fade_out)
+                }
+            }
+        }, 200)
+    }
+
+    // ── 視窗 ─────────────────────────────
+
+    private fun add(pkg: String, task: Int, pinned: Boolean, asMain: Boolean) {
+        val pl = plan ?: return
+        if (panes.size > Plan.MAX_SMALL) {
+            // 滿了：換掉最後一個沒固定的小窗
+            val out = panes.drop(1).lastOrNull { !it.pinned } ?: return Hub.toast("小窗都固定住了，請先移除一個").let {}
+            close(out)
+        }
+        val p = Pane(pkg, task, pinned)
+        p.icon.setImageDrawable(runCatching { packageManager.getApplicationIcon(pkg) }.getOrNull())
+        p.pin.background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0xFFFBBF24.toInt()) }
+        p.view.apply {
+            setBackgroundColor(0xFF1C252C.toInt())
+            addView(p.icon, FrameLayout.LayoutParams(Hub.dp(96), Hub.dp(96), Gravity.CENTER))
+            addView(p.tex, FrameLayout.LayoutParams(-1, -1))
+            addView(p.pin, FrameLayout.LayoutParams(Hub.dp(36), Hub.dp(36), Gravity.TOP or Gravity.END).apply {
+                topMargin = Hub.dp(20); marginEnd = Hub.dp(20)
+            })
+            pivotX = 0f; pivotY = 0f
+            clipToOutline = true
+            contentDescription = label(pkg)
+        }
+        p.tex.isOpaque = false
+        p.tex.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
+            override fun onSurfaceTextureAvailable(st: SurfaceTexture, w: Int, h: Int) = start(p, st, w, h)
+            override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, w: Int, h: Int) {
+                val dpi = resources.displayMetrics.densityDpi
+                Hub.io.execute { if (p.display > 0) runCatching { Hub.remote?.resize(p.display, w, h, dpi) } }
+            }
+            override fun onSurfaceTextureDestroyed(st: SurfaceTexture) = true
+            override fun onSurfaceTextureUpdated(st: SurfaceTexture) {}
+        }
+        p.view.setOnTouchListener(SmallTouch(p))
+        root.addView(p.view, FrameLayout.LayoutParams(pl.main.w, pl.main.h))
+        if (asMain) panes.add(0, p) else panes.add(p)
+        if (asMain) {
+            // 目前的 App：從全螢幕縮進主視窗
+            p.view.x = 0f; p.view.y = 0f
+            p.view.scaleX = root.width.toFloat() / pl.main.w; p.view.scaleY = root.height.toFloat() / pl.main.h
+        } else {
+            val s = pl.slots[(panes.size - 2).coerceIn(0, Plan.MAX_SMALL - 1)]
+            p.view.x = s.l - s.w.toFloat(); p.view.y = s.t.toFloat()
+            p.view.scaleX = pl.scale; p.view.scaleY = pl.scale; p.view.alpha = 0f
+        }
+        relayout(true)
+    }
+
+    private fun start(p: Pane, st: SurfaceTexture, w: Int, h: Int) {
+        val dpi = resources.displayMetrics.densityDpi
+        val sf = Surface(st); p.surface = sf
+        Hub.io.execute {
+            if (p.closed) return@execute
+            try {
+                val r = Hub.remote ?: throw IllegalStateException("Shizuku 斷線")
+                p.display = r.create(sf, w, h, dpi)
+                p.born = SystemClock.uptimeMillis()
+                val task = if (p.task > 0) p.task else
+                    Hub.tasks().firstOrNull { it.pkg == p.pkg && it.display == 0 && it.type == "standard" }?.id ?: -1
+                val out = if (task > 0) r.exec("am display move-stack $task ${p.display}") else {
+                    val c = packageManager.getLaunchIntentForPackage(p.pkg)!!.component!!.flattenToString()
+                    r.exec("am start --display ${p.display} -a android.intent.action.MAIN " +
+                        "-c android.intent.category.LAUNCHER -f 0x10200000 -n '$c'")
+                }
+                if (out.contains("Error") || out.contains("Exception")) Log.w("Workbench", "${p.pkg}: $out")
+                Hub.ui.post { if (p === panes.firstOrNull()) focusMain() }
+            } catch (e: Throwable) {
+                Log.e("Workbench", "start ${p.pkg}", e)
+                Hub.toast("${label(p.pkg)} 打不開：${e.message}")
+                Hub.ui.post { close(p) }
+            }
+        }
+    }
+
+    /** 從工作台拿掉，App 留在背景。 */
+    private fun close(p: Pane) {
+        if (p.closed) return
+        p.closed = true
+        val wasMain = panes.firstOrNull() === p
+        panes.remove(p)
+        p.view.setOnTouchListener(null)
+        val a = p.view.animate().alpha(0f).setDuration(180)
+        if (plan?.side == true) a.translationXBy(-Hub.dp(120).toFloat()) else a.translationYBy(-Hub.dp(120).toFloat())
+        a.withEndAction { root.removeView(p.view) }.start()
+        val id = p.display
+        if (id > 0) Hub.io.execute { runCatching { Hub.remote?.release(id) } }
+        if (panes.isEmpty()) { if (!leaving) finish(); return }
+        relayout(true)
+        if (wasMain) focusMain()
+    }
+
+    private fun makeMain(i: Int) {
+        if (i !in 1 until panes.size) return
+        val a = panes[0]; panes[0] = panes[i]; panes[i] = a
+        relayout(true)
+        focusMain()
+    }
+
+    private fun focusMain() {
+        val p = panes.firstOrNull() ?: return
+        Hub.io.execute {
+            if (p.display <= 0) return@execute
+            Hub.tasks().firstOrNull { it.display == p.display }?.let { runCatching { Hub.remote?.focus(it.id) } }
+        }
+    }
+
+    private fun area(): Box {
+        val i = root.rootWindowInsets?.getInsets(
+            WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout()
+        ) ?: Insets.NONE
+        return Box(i.left, i.top, root.width - i.right, root.height - i.bottom)
+    }
+
+    private fun relayout(anim: Boolean) {
+        if (root.width == 0 || leaving) return
+        val pl = Plan(area(), Hub.side, Hub.dp(8), Hub.dp(26))
+        plan = pl
+        panes.forEachIndexed { i, p ->
+            val s = if (i == 0) pl.main else pl.slots[i - 1]
+            val k = if (i == 0) 1f else pl.scale
+            val lp = p.view.layoutParams
+            if (lp.width != pl.main.w || lp.height != pl.main.h) {
+                lp.width = pl.main.w; lp.height = pl.main.h; p.view.layoutParams = lp
+            }
+            // 圓角跟著縮放補正，大小窗看起來一樣圓
+            p.view.outlineProvider = object : ViewOutlineProvider() {
+                override fun getOutline(v: View, o: Outline) = o.setRoundRect(0, 0, v.width, v.height, Hub.dp(14) / k)
+            }
+            p.view.invalidateOutline()
+            p.pin.visibility = if (p.pinned && i > 0) View.VISIBLE else View.GONE
+            p.view.animate().cancel()
+            if (anim) p.view.animate().x(s.l.toFloat()).y(s.t.toFloat()).scaleX(k).scaleY(k).alpha(1f)
+                .setDuration(300).setInterpolator(ease).start()
+            else p.view.apply { x = s.l.toFloat(); y = s.t.toFloat(); scaleX = k; scaleY = k; alpha = 1f }
+        }
+        panes.firstOrNull()?.view?.bringToFront()
+        bar.layoutParams = FrameLayout.LayoutParams(Hub.dp(96), Hub.dp(26))
+        bar.x = pl.main.l + (pl.main.w - Hub.dp(96)) / 2f
+        bar.y = (pl.main.t - Hub.dp(26)).toFloat()
+        bar.bringToFront()
+        val free = pl.slots.getOrNull((panes.size - 1).coerceAtLeast(0))
+        plus.visibility = if (free == null) View.GONE else View.VISIBLE
+        if (free != null) {
+            plus.layoutParams = FrameLayout.LayoutParams(free.w, free.h)
+            plus.x = free.l.toFloat(); plus.y = free.t.toFloat()
+        }
+        picker?.bringToFront()
+        if (glass == null && root.isAttachedToWindow) glass = Glass()
+        glass?.place(pl.main)
+    }
+
+    /** 主視窗裡的 App 被關掉，或被別的地方叫走時，把空的視窗收掉。 */
+    private val poll = object : Runnable {
+        override fun run() {
+            if (leaving) return
+            val snap = panes.toList()
+            Hub.io.execute {
+                if (Hub.remote == null) {
+                    Hub.ui.post { Hub.toast("Shizuku 斷線了，工作台已結束"); finish() }
+                    return@execute
+                }
+                val t = Hub.tasks()
+                Hub.ui.post {
+                    if (leaving || t.isEmpty()) return@post
+                    val now = SystemClock.uptimeMillis()
+                    snap.filter { p -> !p.closed && p.display > 0 && now - p.born > 5000 && t.none { it.display == p.display } }
+                        .forEach { close(it) }
+                }
+            }
+            Hub.ui.postDelayed(this, 2000)
+        }
+    }
+
+    // ── 觸控 ─────────────────────────────
+
+    /**
+     * 蓋在主視窗上的透明玻璃，把觸控原封不動轉給裡面的 App。
+     * 用不搶焦點的子視窗，這樣打字時鍵盤才不會一碰就收起來。
+     */
+    private inner class Glass {
+        private val v = object : FrameLayout(this@WorkbenchActivity) {
+            private var hold: MotionEvent? = null
+            private var corner = false
+            override fun onTouchEvent(e: MotionEvent): Boolean {
+                if (e.actionMasked == MotionEvent.ACTION_DOWN) {
+                    corner = e.x > width - Hub.dp(40) && e.y > height - Hub.dp(40)
+                    hold = if (corner) MotionEvent.obtain(e) else null
+                }
+                if (!corner) { send(e); return true }
+                val h = hold ?: return true
+                when (e.actionMasked) {
+                    // 角落往外滑：退出；往內滑：當一般觸控放行
+                    MotionEvent.ACTION_MOVE -> {
+                        val dx = e.x - h.x; val dy = e.y - h.y
+                        if (hypot(dx, dy) > Hub.dp(12)) {
+                            hold = null
+                            if (dx + dy > 0) { performHapticFeedback(HapticFeedbackConstants.LONG_PRESS); exit() }
+                            else { corner = false; send(h); send(e) }
+                        }
+                    }
+                    MotionEvent.ACTION_UP -> { send(h); send(e); hold = null }
+                    MotionEvent.ACTION_CANCEL -> hold = null
+                }
+                return true
+            }
+        }
+        private val lp = WindowManager.LayoutParams(
+            1, 1, WindowManager.LayoutParams.TYPE_APPLICATION_PANEL,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+                WindowManager.LayoutParams.FLAG_SPLIT_TOUCH,
+            PixelFormat.TRANSLUCENT
+        ).apply { gravity = Gravity.TOP or Gravity.START; token = window.decorView.windowToken; fitInsetsTypes = 0
+            layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS }
+        private var added = false
+
+        init { v.addView(cornerMark, FrameLayout.LayoutParams(Hub.dp(26), Hub.dp(26), Gravity.BOTTOM or Gravity.END)) }
+
+        fun place(b: Box) {
+            lp.width = b.w; lp.height = b.h; lp.x = b.l; lp.y = b.t
+            if (added) runCatching { windowManager.updateViewLayout(v, lp) }
+            else added = runCatching { windowManager.addView(v, lp) }
+                .onFailure { Log.w("Workbench", "glass: $it") }.isSuccess
+        }
+        fun show(on: Boolean) { v.visibility = if (on) View.VISIBLE else View.GONE }
+        fun remove() { if (added) runCatching { windowManager.removeViewImmediate(v) }; added = false; v.removeAllViews() }
+    }
+
+    private fun send(e: MotionEvent) {
+        val p = panes.firstOrNull() ?: return
+        if (p.display <= 0) return
+        val n = e.pointerCount
+        val pr = Array(n) { i -> MotionEvent.PointerProperties().also { e.getPointerProperties(i, it) } }
+        val co = Array(n) { i -> MotionEvent.PointerCoords().also { e.getPointerCoords(i, it) } }
+        val m = MotionEvent.obtain(
+            e.downTime, e.eventTime, e.action, n, pr, co, e.metaState, e.buttonState,
+            1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0
+        )
+        runCatching { Hub.remote?.touch(p.display, m) }
+        m.recycle()
+    }
+
+    /** 小窗：點一下換到主位、往左（或往上）滑移除、長按拖動或叫出選單。 */
+    private inner class SmallTouch(val p: Pane) : View.OnTouchListener {
+        private var x0 = 0f; private var y0 = 0f; private var vx = 0f; private var vy = 0f
+        private var drag = false; private var moved = false; private var swipe = false; private var down = false
+        private val slop = ViewConfiguration.get(this@WorkbenchActivity).scaledTouchSlop
+        private val long = Runnable {
+            if (!down || moved) return@Runnable
+            drag = true
+            p.view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+            p.view.bringToFront()
+            val k = plan!!.scale * 1.08f
+            p.view.animate().scaleX(k).scaleY(k).setDuration(120).start()
+        }
+
+        override fun onTouch(v: View, e: MotionEvent): Boolean {
+            val pl = plan ?: return true
+            val at = panes.indexOf(p)
+            if (at <= 0) return true
+            val dx = e.rawX - x0; val dy = e.rawY - y0
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    x0 = e.rawX; y0 = e.rawY; vx = v.x; vy = v.y
+                    drag = false; moved = false; swipe = false; down = true
+                    Hub.ui.postDelayed(long, 380)
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    if (!moved && hypot(dx, dy) > slop) {
+                        moved = true; Hub.ui.removeCallbacks(long)
+                        swipe = !drag && (if (pl.side) dx < 0 && abs(dx) > abs(dy) else dy < 0 && abs(dy) > abs(dx))
+                    }
+                    if (drag) { v.x = vx + dx; v.y = vy + dy }
+                    else if (swipe) {
+                        val d = if (pl.side) minOf(dx, 0f) else minOf(dy, 0f)
+                        if (pl.side) v.x = vx + d else v.y = vy + d
+                        v.alpha = 1f - minOf(0.7f, abs(d) / pl.slots[0].w)
+                    }
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    down = false; Hub.ui.removeCallbacks(long)
+                    val up = e.actionMasked == MotionEvent.ACTION_UP
+                    when {
+                        up && drag && !moved -> { relayout(true); smallMenu(p) }
+                        up && drag -> {
+                            if (pl.main.has(e.rawX, e.rawY)) makeMain(at) else {
+                                val to = pl.slots.indices.minBy { i ->
+                                    val s = pl.slots[i]; hypot(e.rawX - (s.l + s.r) / 2f, e.rawY - (s.t + s.b) / 2f)
+                                }.plus(1).coerceAtMost(panes.size - 1)
+                                panes.remove(p); panes.add(to, p); relayout(true)
+                            }
+                        }
+                        up && swipe && abs(if (pl.side) dx else dy) > (if (pl.side) pl.slots[0].w else pl.slots[0].h) / 3 -> close(p)
+                        up && !moved -> makeMain(at)
+                        else -> relayout(true)
+                    }
+                }
+            }
+            return true
+        }
+    }
+
+    // ── 選單與選 App ─────────────────────────────
+
+    private fun label(pkg: String) = runCatching {
+        packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString()
+    }.getOrDefault(pkg)
+
+    private fun smallMenu(p: Pane) {
+        val m = PopupMenu(this, p.view)
+        m.menu.add(if (p.pinned) "取消固定" else "固定（加新 App 時不會被換掉）").setOnMenuItemClickListener {
+            p.pinned = !p.pinned; relayout(true); saveGroup(); true
+        }
+        m.menu.add("全螢幕打開").setOnMenuItemClickListener { exit(panes.indexOf(p)); true }
+        m.menu.add("移除").setOnMenuItemClickListener { close(p); true }
+        m.show()
+    }
+
+    private fun mainMenu() {
+        val m = PopupMenu(this, bar)
+        m.menu.add("全螢幕").setOnMenuItemClickListener { exit(); true }
+        m.menu.add(if (Hub.side) "小窗改放上面" else "小窗改放左邊").setOnMenuItemClickListener {
+            Hub.side = !Hub.side; relayout(true); true
+        }
+        m.menu.add("關閉這個視窗").setOnMenuItemClickListener { panes.firstOrNull()?.let { close(it) }; true }
+        m.show()
+    }
+
+    private class Item(val pkg: String, val name: String, val icon: android.graphics.drawable.Drawable)
+
+    private fun showPicker() {
+        if (picker != null) return
+        val dim = FrameLayout(this).apply { setBackgroundColor(0x99000000.toInt()); setOnClickListener { closePicker() } }
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; isClickable = true
+            background = GradientDrawable().apply { setColor(0xFF26323B.toInt()); cornerRadius = Hub.dp(20).toFloat() }
+            val q = Hub.dp(18); setPadding(q, q, q, q)
+        }
+        card.addView(TextView(this).apply { text = "加入 App"; textSize = 20f; setTextColor(Color.WHITE)
+            setPadding(Hub.dp(6), 0, 0, Hub.dp(12)) })
+        val grid = GridView(this).apply {
+            columnWidth = Hub.dp(92); numColumns = GridView.AUTO_FIT; stretchMode = GridView.STRETCH_SPACING_UNIFORM
+            verticalSpacing = Hub.dp(14); isVerticalScrollBarEnabled = false
+        }
+        card.addView(grid, LinearLayout.LayoutParams(-1, 0, 1f))
+        dim.addView(card, FrameLayout.LayoutParams(
+            minOf(root.width * 8 / 10, Hub.dp(720)), minOf(root.height * 8 / 10, Hub.dp(620)), Gravity.CENTER))
+        root.addView(dim, FrameLayout.LayoutParams(-1, -1))
+        picker = dim
+        glass?.show(false)
+        dim.alpha = 0f; dim.animate().alpha(1f).setDuration(160).start()
+        val used = panes.map { it.pkg }.toSet()
+        Thread {
+            val recent = Hub.tasks().map { it.pkg }.distinct()
+            val list = packageManager.queryIntentActivities(
+                Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0
+            ).asSequence().map { it.activityInfo.applicationInfo }.distinctBy { it.packageName }
+                .filter { it.packageName != packageName && it.packageName !in used }
+                .map { Item(it.packageName, it.loadLabel(packageManager).toString(), it.loadIcon(packageManager)) }
+                .sortedWith(compareBy({ i -> recent.indexOf(i.pkg).let { if (it < 0) 999 else it } }, { it.name })).toList()
+            Hub.ui.post { if (picker === dim) grid.adapter = Apps(list) }
+        }.start()
+        grid.setOnItemClickListener { a, _, i, _ ->
+            val it = a.getItemAtPosition(i) as Item
+            closePicker()
+            openNew(it.pkg)
+        }
+    }
+
+    /** 新加的 App 直接放主位，原本的主視窗退到小窗。 */
+    private fun openNew(pkg: String) {
+        val had = panes.isNotEmpty()
+        add(pkg, -1, false, true)
+        if (had && panes.size > 2) { val prev = panes.removeAt(1); panes.add(prev); relayout(true) }
+    }
+
+    private fun closePicker() {
+        val v = picker ?: return
+        picker = null
+        glass?.show(true)
+        v.animate().alpha(0f).setDuration(140).withEndAction { root.removeView(v) }.start()
+        if (panes.isEmpty()) finish()
+    }
+
+    private inner class Apps(val list: List<Item>) : BaseAdapter() {
+        override fun getCount() = list.size
+        override fun getItem(i: Int) = list[i]
+        override fun getItemId(i: Int) = i.toLong()
+        override fun getView(i: Int, old: View?, parent: ViewGroup): View {
+            val v = (old as? LinearLayout) ?: LinearLayout(this@WorkbenchActivity).apply {
+                orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
+                addView(ImageView(context), LinearLayout.LayoutParams(Hub.dp(54), Hub.dp(54)))
+                addView(TextView(context).apply {
+                    textSize = 13f; setTextColor(Color.WHITE); gravity = Gravity.CENTER; maxLines = 1
+                    ellipsize = android.text.TextUtils.TruncateAt.END; setPadding(0, Hub.dp(6), 0, 0)
+                }, LinearLayout.LayoutParams(-1, -2))
+            }
+            (v.getChildAt(0) as ImageView).setImageDrawable(list[i].icon)
+            (v.getChildAt(1) as TextView).text = list[i].name
+            return v
+        }
+    }
+}

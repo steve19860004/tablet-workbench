@@ -1,0 +1,71 @@
+package tw.local.workbench
+
+/** 純計算，不碰 Android，方便自動測試。 */
+data class Box(val l: Int, val t: Int, val r: Int, val b: Int) {
+    val w get() = r - l
+    val h get() = b - t
+    fun has(x: Float, y: Float) = x >= l && x < r && y >= t && y < b
+}
+
+/**
+ * 工作台的位置。小窗跟主視窗同比例，只是縮小，所以換位時 App 不用重新排版。
+ * side = true：小窗在左邊；false：小窗在上面。
+ */
+class Plan(val area: Box, val side: Boolean, gap: Int, bar: Int) {
+    val scale: Float
+    val main: Box
+    val slots: List<Box>
+
+    init {
+        val n = MAX_SMALL
+        if (side) {
+            val mh = area.h - bar - gap
+            val s = minOf(0.22f, (area.h - gap * (n + 1f)) / (n * mh))
+            val mw = ((area.w - 3 * gap) / (1 + s)).toInt()
+            scale = s
+            main = Box(area.r - gap - mw, area.t + bar, area.r - gap, area.t + bar + mh)
+            val w = (mw * s).toInt(); val h = (mh * s).toInt()
+            val top = area.t + (area.h - (h * n + gap * (n - 1))) / 2
+            slots = (0 until n).map { i ->
+                val t = top + i * (h + gap); Box(area.l + gap, t, area.l + gap + w, t + h)
+            }
+        } else {
+            val mw = area.w - 2 * gap
+            val s = minOf(0.22f, (area.w - gap * (n + 1f)) / (n * mw))
+            val mh = ((area.h - bar - 2 * gap) / (1 + s)).toInt()
+            scale = s
+            main = Box(area.l + gap, area.b - gap - mh, area.r - gap, area.b - gap)
+            val w = (mw * s).toInt(); val h = (mh * s).toInt()
+            val left = area.l + (area.w - (w * n + gap * (n - 1))) / 2
+            slots = (0 until n).map { i ->
+                val l = left + i * (w + gap); Box(l, area.t + gap, l + w, area.t + gap + h)
+            }
+        }
+    }
+
+    companion object { const val MAX_SMALL = 4 }
+}
+
+data class TaskInfo(
+    val id: Int, val pkg: String, val display: Int, val visible: Boolean, val type: String
+)
+
+object TaskParser {
+    private val rootRe = Regex("""RootTask id=.*?displayId=(\d+)""")
+    private val typeRe = Regex("""mActivityType=(\w+)""")
+    private val taskRe = Regex("""taskId=(\d+): ([^/\s]+)""")
+
+    /** 解析 `am stack list`；每個螢幕裡，前面的在上層。 */
+    fun parse(text: String): List<TaskInfo> {
+        val out = ArrayList<TaskInfo>()
+        var display = 0
+        var type = "undefined"
+        for (line in text.lines()) {
+            rootRe.find(line)?.let { display = it.groupValues[1].toInt(); type = "undefined" }
+            typeRe.find(line)?.let { type = it.groupValues[1] }
+            val m = taskRe.find(line) ?: continue
+            out += TaskInfo(m.groupValues[1].toInt(), m.groupValues[2], display, line.contains("visible=true"), type)
+        }
+        return out
+    }
+}

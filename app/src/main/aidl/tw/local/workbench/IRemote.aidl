@@ -1,0 +1,17 @@
+package tw.local.workbench;
+
+import android.view.MotionEvent;
+import android.view.Surface;
+
+/** 在 Shizuku（shell 身分）裡執行的幫手。 */
+interface IRemote {
+    int create(in Surface surface, int w, int h, int dpi) = 1;
+    void resize(int displayId, int w, int h, int dpi) = 2;
+    void release(int displayId) = 3;
+    oneway void touch(int displayId, in MotionEvent e) = 4;
+    oneway void key(int displayId, int code) = 5;
+    String exec(String cmd) = 6;
+    void front(int taskId) = 7;
+    void focus(int taskId) = 8;
+    void destroy() = 16777114;
+}

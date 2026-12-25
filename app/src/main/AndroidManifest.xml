@@ -15,10 +15,11 @@
     </queries>
 
     <application
+        android:name=".App"
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
-        android:theme="@android:style/Theme.DeviceDefault.DayNight">
+        android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
 
         <activity
             android:name=".MainActivity"
@@ -31,13 +32,25 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".WorkbenchActivity"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:taskAffinity="tw.local.workbench.desk"
+            android:label="工作台"
+            android:resizeableActivity="false"
+            android:windowSoftInputMode="adjustNothing"
+            android:enableOnBackInvokedCallback="true"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|density|uiMode" />
+
         <service
-            android:name=".WorkbenchService"
+            android:name=".TriggerService"
             android:exported="false"
             android:foregroundServiceType="specialUse">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="Keeps the tap-to-swap overlay on arranged app windows while the user is using the workbench" />
+                android:value="Watches a small screen corner so the user can swipe to open the workbench from any app" />
         </service>
 
         <provider

@@ -1,48 +1,39 @@
 package tw.local.workbench
 
 import android.app.Activity
-import android.app.ActivityOptions
-import android.app.AlertDialog
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.graphics.Rect
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
-import android.os.*
+import android.os.Build
+import android.os.Bundle
 import android.provider.Settings
+import android.view.Gravity
 import android.view.View
 import android.view.WindowInsets
 import android.widget.*
 import rikka.shizuku.Shizuku
-import java.util.concurrent.Executors
 
+/** 只做一件事：把手勢打開。平常不用進來。 */
 class MainActivity : Activity() {
-    private lateinit var store: Store
     private lateinit var root: LinearLayout
-    private var logView: TextView? = null
-    private val ui = Handler(Looper.getMainLooper())
-    private val bg = Executors.newSingleThreadExecutor()
-
-    private val permL = Shizuku.OnRequestPermissionResultListener { _, _ -> render() }
-    private val upL = Shizuku.OnBinderReceivedListener { ui.post { render() } }
-    private val downL = Shizuku.OnBinderDeadListener { ui.post { render() } }
+    private val listener: () -> Unit = { render() }
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
-        store = Store(this)
         root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val sc = ScrollView(this).apply { addView(root); clipToPadding = false }
+        val holder = FrameLayout(this)
+        holder.addView(root, FrameLayout.LayoutParams(-1, -2, Gravity.CENTER_HORIZONTAL))
+        val sc = ScrollView(this).apply { setBackgroundColor(0xFF11171C.toInt()); addView(holder) }
+        window.setDecorFitsSystemWindows(false)
         sc.setOnApplyWindowInsetsListener { v, i ->
             val s = i.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
-            val p = Screen.dp(this, 20)
-            v.setPadding(s.left + p, s.top + p, s.right + p, s.bottom + p)
-            i
+            val side = maxOf(Hub.dp(20), (resources.displayMetrics.widthPixels - Hub.dp(600)) / 2)
+            v.setPadding(side, s.top + Hub.dp(24), side, s.bottom + Hub.dp(24)); i
         }
         setContentView(sc)
-        Shizuku.addRequestPermissionResultListener(permL)
-        Shizuku.addBinderReceivedListenerSticky(upL)
-        Shizuku.addBinderDeadListener(downL)
         if (Build.VERSION.SDK_INT >= 33 &&
             checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 1)
@@ -50,170 +41,80 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        Log.onChange = { ui.post { logView?.text = logText() } }
+        Hub.listeners += listener
+        Hub.bind()
+        if (Hub.enabled && Settings.canDrawOverlays(this)) startForegroundService(Intent(this, TriggerService::class.java))
         render()
     }
 
-    override fun onDestroy() {
-        Log.onChange = null
-        ui.removeCallbacksAndMessages(null)
-        Shizuku.removeRequestPermissionResultListener(permL)
-        Shizuku.removeBinderReceivedListener(upL)
-        Shizuku.removeBinderDeadListener(downL)
-        bg.shutdown()
-        super.onDestroy()
+    override fun onPause() { Hub.listeners -= listener; super.onPause() }
+
+    private fun text(s: String, size: Float, color: Int = Color.WHITE) = TextView(this).apply {
+        text = s; textSize = size; setTextColor(color); setLineSpacing(0f, 1.2f)
     }
 
-    // ── 畫面 ─────────────────────────────
-
-    private fun text(s: String, size: Float = 15f, top: Int = 6) = TextView(this).apply {
-        text = s; textSize = size; setPadding(0, Screen.dp(this@MainActivity, top), 0, Screen.dp(this@MainActivity, 4))
-        root.addView(this)
+    private fun card(title: String, sub: String, end: View?, click: (() -> Unit)?) {
+        val c = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            background = GradientDrawable().apply { setColor(0xFF1F2A32.toInt()); cornerRadius = Hub.dp(16).toFloat() }
+            val p = Hub.dp(18); setPadding(p, p, p, p)
+        }
+        val t = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        t.addView(text(title, 17f))
+        t.addView(text(sub, 14f, 0xFFB6C2CA.toInt()))
+        c.addView(t, LinearLayout.LayoutParams(0, -2, 1f))
+        if (end != null) c.addView(end)
+        if (click != null) c.setOnClickListener { click() }
+        root.addView(c, LinearLayout.LayoutParams(-1, -2).apply { topMargin = Hub.dp(12) })
     }
 
-    private fun button(s: String, f: () -> Unit) = Button(this).apply {
-        text = s; isAllCaps = false; setOnClickListener { f() }
-        root.addView(this, LinearLayout.LayoutParams(-1, -2))
-    }
-
-    private fun label(pkg: String?): String = pkg?.let {
-        runCatching { packageManager.getApplicationLabel(packageManager.getApplicationInfo(it, 0)).toString() }.getOrNull()
-    } ?: "（點這裡選 App）"
+    private fun mark(ok: Boolean) = text(if (ok) "✓" else "去開啟", 16f, if (ok) 0xFF86EFAC.toInt() else 0xFFFBBF24.toInt())
+        .apply { typeface = Typeface.DEFAULT_BOLD; setPadding(Hub.dp(12), 0, 0, 0) }
 
     private fun render() {
         root.removeAllViews()
-        text("平板工作台", 26f)
-        text("測試版：一個大窗配幾個小窗，點小窗就換到主位。")
+        root.addView(text("平板工作台", 28f).apply { typeface = Typeface.DEFAULT_BOLD })
+        val overlay = Settings.canDrawOverlays(this)
+        val ready = overlay && Hub.granted()
 
-        text("1. 準備", 19f, 18)
-        val sz = Shell.ready()
-        when {
-            sz -> text("✓ Shizuku 已連線並授權")
-            Shell.running() -> button("授權 Shizuku") {
-                runCatching { Shizuku.requestPermission(1) }.onFailure { toast("授權失敗：$it") }
-            }
-            else -> text("✗ Shizuku 沒有啟動。請先打開 Shizuku App 按「啟動」，再回來這裡。")
-        }
-        if (Settings.canDrawOverlays(this)) text("✓ 懸浮窗權限已開")
-        else button("開啟懸浮窗權限") {
-            startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
-        }
-
-        text("2. 選 App", 19f, 18)
-        val g = RadioGroup(this).apply { orientation = RadioGroup.HORIZONTAL }
-        listOf(3 to "一大三小（建議）", 4 to "一大四小").forEach { (n, t) ->
-            g.addView(RadioButton(this).apply {
-                id = 100 + n; text = t; isChecked = store.smallCount == n
-                setOnClickListener { store.smallCount = n; render() }
-            })
-        }
-        root.addView(g)
-        for (i in 0..store.smallCount)
-            button((if (i == 0) "主視窗：" else "小窗 $i：") + label(store.app(i))) { pick(i) }
-
-        text("3. 開始", 19f, 18)
-        root.addView(CheckBox(this).apply {
-            text = "先重開 App 再排（排不動時才勾；App 裡還沒存的內容會不見）"
-            isChecked = store.restartApps
-            setOnCheckedChangeListener { _, c -> store.restartApps = c }
-        })
-        button(if (sz) "開始排列" else "開始排列（沒有 Shizuku：只能打開並排好，不能換位）") { start() }
-
-        text("排不動時再試", 19f, 18)
-        text("聯想如果擋住浮動視窗，可以打開 Android 內建的支援，開完要重新開機。隨時可以還原。", 14f)
-        if (store.hasBackup()) button("還原系統浮動視窗設定") { freeform(false) }
-        else button("開啟系統浮動視窗支援") { freeform(true) }
-
-        text("測試結果", 19f, 18)
-        button("複製測試結果") {
-            getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("log", logText()))
-            toast("已複製")
-        }
-        button("清除") { Log.clear() }
-        logView = text(logText(), 13f).apply { setTextIsSelectable(true) }
-    }
-
-    private fun logText(): String {
-        val f = packageManager.hasSystemFeature(PackageManager.FEATURE_FREEFORM_WINDOW_MANAGEMENT)
-        fun g(k: String) = Settings.Global.getString(contentResolver, k) ?: "未設定"
-        val ver = packageManager.getPackageInfo(packageName, 0).versionName
-        return "平板工作台 $ver｜${Build.MANUFACTURER} ${Build.MODEL}｜Android ${Build.VERSION.RELEASE}｜${Build.DISPLAY}\n" +
-            "系統宣告支援浮動視窗：${if (f) "是" else "否"}｜enable_freeform_support=${g("enable_freeform_support")}" +
-            "｜force_resizable_activities=${g("force_resizable_activities")}\n" +
-            "可用範圍 ${Screen.area(this)}｜密度 ${resources.displayMetrics.densityDpi}\n\n" + Log.text()
-    }
-
-    private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_LONG).show()
-
-    private fun pick(i: Int) {
-        val pm = packageManager
-        val list = pm.queryIntentActivities(
-            Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0
-        ).map { it.activityInfo.packageName to it.loadLabel(pm).toString() }
-            .distinctBy { it.first }.filter { it.first != packageName }.sortedBy { it.second }
-        AlertDialog.Builder(this)
-            .setTitle(if (i == 0) "選主視窗的 App" else "選小窗 $i 的 App")
-            .setItems(list.map { it.second }.toTypedArray()) { _, w ->
-                val pkg = list[w].first
-                if ((0..store.smallCount).any { it != i && store.app(it) == pkg }) toast("這個 App 已經選過了")
-                else { store.setApp(i, pkg); render() }
-            }.setNegativeButton("取消", null).show()
-    }
-
-    // ── 動作 ─────────────────────────────
-
-    private fun start() {
-        val apps = store.chosen()
-        if (apps.size != store.smallCount + 1) return toast("請先把每一格的 App 都選好")
-        if (apps.toSet().size != apps.size) return toast("有重複的 App，請換一個")
-        if (!Settings.canDrawOverlays(this)) return toast("請先開啟懸浮窗權限")
-        Log.clear()
-        if (Shell.ready()) {
-            startForegroundService(Intent(this, WorkbenchService::class.java).setAction(WorkbenchService.ACTION_START))
-        } else startPlain(apps)
-    }
-
-    /** 沒有 Shizuku：用一般 API 指定位置開啟，成不成看系統。 */
-    private fun startPlain(apps: List<String>) {
-        val slots = Screen.slots(this, apps.size - 1)
-        Log.add("── 一般模式（沒有 Shizuku），請直接截圖看排列結果")
-        apps.indices.reversed().forEachIndexed { n, i ->
-            ui.postDelayed({
-                val it = packageManager.getLaunchIntentForPackage(apps[i])
-                if (it == null) { Log.add("✗ ${apps[i]} 找不到啟動畫面"); return@postDelayed }
-                it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                val s = slots[i]
-                val o = ActivityOptions.makeBasic().setLaunchBounds(Rect(s.l, s.t, s.r, s.b)).toBundle()
-                o.putInt("android.activity.windowingMode", 5)
-                runCatching { applicationContext.startActivity(it, o) }
-                    .onSuccess { Log.add("已開啟 ${apps[i]}，要求 $s") }
-                    .onFailure { e -> Log.add("✗ ${apps[i]}：$e") }
-            }, n * 800L)
-        }
-    }
-
-    private fun freeform(on: Boolean) {
-        if (!Shell.ready()) return toast("這個功能需要 Shizuku")
-        val keys = listOf("enable_freeform_support", "force_resizable_activities")
-        bg.execute {
-            var ok = true
-            for (k in keys) {
-                if (on) {
-                    val old = Shell.exec("settings get global $k")
-                    if (old.code != 0) { ok = false; continue }
-                    store.backup(k, old.out)
-                    ok = Shell.exec("settings put global $k 1").code == 0 && ok
-                } else {
-                    val old = store.backup(k) ?: continue
-                    val r = if (old == "null" || old.isEmpty()) Shell.exec("settings delete global $k")
-                    else Shell.exec("settings put global $k ${Shell.q(old)}")
-                    if (r.code == 0) store.clearBackup(k) else ok = false
-                }
-            }
-            ui.post {
-                toast(if (!ok) "有設定沒改成功" else if (on) "已開啟，請重新開機" else "已還原，請重新開機")
-                render()
+        card("Shizuku", when {
+            Hub.granted() -> "已連線"
+            Hub.running() -> "點一下授權"
+            else -> "還沒啟動。點一下打開 Shizuku，按「啟動」後再回來"
+        }, mark(Hub.granted()), if (Hub.granted()) null else { {
+            if (Hub.running()) runCatching { Shizuku.requestPermission(1) }
+            else packageManager.getLaunchIntentForPackage("moe.shizuku.privileged.api")?.let { startActivity(it) }
+                ?: startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://shizuku.rikka.app/download/")))
+        } })
+        card("懸浮窗權限", if (overlay) "已開啟" else "用來偵測右下角的手勢", mark(overlay),
+            if (overlay) null else { {
+                startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+            } })
+        val sw = Switch(this).apply {
+            isChecked = Hub.enabled && ready; isEnabled = ready; contentDescription = "啟用工作台"
+            setOnCheckedChangeListener { _, on ->
+                Hub.enabled = on
+                if (on) startForegroundService(Intent(context, TriggerService::class.java))
             }
         }
+        card("啟用工作台", if (ready) "打開後就能離開這個畫面，在任何 App 裡使用" else "先完成上面兩項", sw, null)
+
+        root.addView(text("怎麼用", 19f).apply { typeface = Typeface.DEFAULT_BOLD; setPadding(0, Hub.dp(28), 0, Hub.dp(6)) })
+        listOf(
+            "打開" to "在任何 App 裡，從右下角的小圓弧往內滑",
+            "換位" to "點左邊的小窗",
+            "加 App" to "點 ＋",
+            "移除" to "小窗往左滑",
+            "排順序、固定" to "長按小窗，拖動或放開",
+            "回到全螢幕" to "從主視窗右下角往外滑"
+        ).forEach { (a, b) ->
+            val r = LinearLayout(this).apply { setPadding(0, Hub.dp(7), 0, Hub.dp(7)) }
+            r.addView(text(a, 16f, 0xFFFBBF24.toInt()), LinearLayout.LayoutParams(Hub.dp(130), -2))
+            r.addView(text(b, 16f), LinearLayout.LayoutParams(0, -2, 1f))
+            root.addView(r)
+        }
+        root.addView(text("銀行、Netflix 這類禁止截圖的 App，放進工作台可能會是黑畫面。", 13f, 0xFF93A1AB.toInt())
+            .apply { setPadding(0, Hub.dp(18), 0, 0) })
+        root.addView(text("版本 " + packageManager.getPackageInfo(packageName, 0).versionName, 13f, 0xFF93A1AB.toInt()))
     }
 }
