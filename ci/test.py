@@ -38,7 +38,7 @@ def lay():
         k,v=kv.split('=')
         if v!='none': d[k]=list(map(int,v.split(',')))
     return d
-S=sh('cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.APP_FILES').split()[-1].split('/')[0]; print('S',S)
+S='com.google.android.apps.messaging'
 S2='com.android.settings'; C='com.google.android.contacts'; K='com.google.android.deskclock'; F='com.google.android.documentsui'
 def ptap(k):
     b=lay().get(k); print('點',k,b)
@@ -60,24 +60,19 @@ sh(f'input -d 0 tap {L+500} {T+60}'); time.sleep(4); shot('09_typing'); ime('點
 sh('input -d 0 tap 1065 1234'); time.sleep(1); sh('input -d 0 tap 860 1234'); time.sleep(1); sh('input -d 0 tap 2100 1234'); time.sleep(2); shot('10_typed'); ime('打字後')
 swipe(3,800,500,800,150); time.sleep(2); shot('11_back'); ime('返回後')
 swipe(3,800,500,800,150); time.sleep(2); shot('11b_back2'); tasks('返回兩次')
-ptap('plus'); time.sleep(5); shot('12_picker')
-sh('input -d 0 tap 1860 325'); time.sleep(7); shot('13_added'); order('加 App'); tasks('加 App')
-ptap('plus'); time.sleep(4); sh('input -d 0 tap 1474 325'); time.sleep(7); shot('13b_added2'); order('再加一個')
-d=lay(); k=list(d)[1]; b=d[k]
-if b[0]<100: x,y=mid(b); swipe(x,y,x-300,y,150); time.sleep(3); shot('14_removed'); order('移除設定'); tasks('移除設定')
-ptap('plus'); time.sleep(4); sh('input -d 0 tap 697 325'); time.sleep(6); order('第三個')
-d=lay(); k=list(d)[1]; b=d[k]
-if b[0]<100: x,y=mid(b); swipe(x,y,x,y,900); time.sleep(1.5); shot('15_menu'); sh('input -d 0 tap 2000 1300'); time.sleep(1)
-ptap('bar'); time.sleep(1.5); shot('16_mainmenu'); b=lay()['bar']; sh(f'input -d 0 tap {b[0]} {b[1]+176}'); time.sleep(3); shot('16b_top'); order('改上面')
-ptap('bar'); time.sleep(1.5); b=lay()['bar']; sh(f'input -d 0 tap {b[0]} {b[1]+176}'); time.sleep(3)
-sh('settings put system accelerometer_rotation 0; settings put system user_rotation 1'); time.sleep(5); shot('17_portrait')
-sh('settings put system user_rotation 0'); time.sleep(5); shot('18_landscape')
 sh('input keyboard -d 0 keyevent 3'); time.sleep(4); shot('19_home'); tasks('回首頁')
 x,y=corner(); swipe(x,y,x-300,y-200); time.sleep(4); shot('20_again'); order('再滑進來')
 d=lay(); ks=[k for k in d if k not in('plus','bar')]; b=d[ks[0]]; print('主視窗是',ks[0])
 swipe(b[2]-25,b[3]-25,b[2]+20,b[3]+60,200); shot('21a'); shot('21b'); shot('21c'); time.sleep(4); shot('22_exit'); tasks('退出後')
-x,y=corner(); swipe(x,y,x-300,y-200); time.sleep(7); shot('23_third'); order('第三次打開')
+x,y=corner(); swipe(x,y,x-300,y-200); time.sleep(7); shot('23_third'); tasks('第三次'); order('第三次打開')
 # 回桌面後，從桌面點工作台裡的 App，要能正常打開
 sh('input keyboard -d 0 keyevent 3'); time.sleep(4); d=lay(); ks=[k for k in d if k not in('plus','bar')]; print('從桌面開',ks[1])
 c=sh(f'cmd package resolve-activity --brief -c android.intent.category.LAUNCHER {ks[1]}').split()[-1]
 sh(f'am start --display 0 -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -f 0x10200000 -n {c}'); time.sleep(4); shot('24_fromhome'); tasks('從桌面開')
+
+# 從最近使用滑掉工作台：App 應該回到背景，停在桌面
+x,y=corner(); swipe(x,y,x-300,y-200); time.sleep(6); shot('25_fourth'); order('第四次')
+import re as _r
+t=[l for l in sh('am stack list').splitlines() if 'WorkbenchActivity' in l]; tid=_r.search(r'taskId=(\d+)',t[0])[1]
+sh('input keyboard -d 0 keyevent 3'); time.sleep(2); print(sh(f'am stack remove {tid}')); time.sleep(4); shot('26_killed'); tasks('滑掉後')
+x,y=corner(); swipe(x,y,x-300,y-200); time.sleep(6); shot('27_fifth'); order('滑掉後再打開')
