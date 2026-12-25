@@ -54,12 +54,12 @@ sh('monkey -p %s -c android.intent.category.LAUNCHER 1'%C); time.sleep(12); shot
 x,y=corner(); swipe(x,y,x-300,y-200); shot('04_opening'); shot('04b'); time.sleep(7); shot('05_open'); tasks('打開後'); order('打開後')
 ptap('plus'); time.sleep(4); shot('30_picker')
 sh('input -d 0 tap 1280 257'); time.sleep(3)
-for w in ('phone','map','you'):
+for w in ('phone','map'):
     if w!='phone': ptap('plus'); time.sleep(4); sh('input -d 0 tap 1280 257'); time.sleep(3)
     sh('input keyboard -d 0 text '+w); time.sleep(2); sh('input keyboard -d 0 keyevent 66'); time.sleep(6)
 order('加滿')
 ptap('bar'); time.sleep(2); shot('40_menu'); b=lay()['bar']; sh(f'input -d 0 tap {b[0]} {b[1]+76}'); time.sleep(4); shot('41_full_picker')
-sh('input -d 0 tap 1280 257'); time.sleep(3); sh('input keyboard -d 0 text cam'); time.sleep(2); sh('input keyboard -d 0 text l'); sh('input keyboard -d 0 keyevent 67'); sh('input keyboard -d 0 keyevent 67'); sh('input keyboard -d 0 keyevent 67'); time.sleep(1); sh('input keyboard -d 0 text al'); time.sleep(3); shot('42_cal'); sh('input keyboard -d 0 keyevent 66'); time.sleep(6); order('滿了再加')
+sh('input -d 0 tap 1280 257'); time.sleep(3); sh('input keyboard -d 0 text you'); time.sleep(3); shot('42_cal'); sh('input keyboard -d 0 keyevent 66'); time.sleep(6); order('滿了再加')
 sh('settings put system accelerometer_rotation 0; settings put system user_rotation 1'); time.sleep(5)
 d=lay(); k=[k for k in d if k not in('plus','bar')][1]; b=d[k]; print('移除',k); x,y=mid(b); swipe(x,y,x-300,y,150); time.sleep(3)
-ptap('plus'); time.sleep(4); shot('36_portrait'); sh('input -d 0 tap 800 257'); time.sleep(3); sh('input keyboard -d 0 text you'); time.sleep(3); shot('38_portrait_search'); sh('input -d 0 tap 210 420'); time.sleep(6); shot('39_picked'); order('直放點選結果')
+order('移除後'); ptap('plus'); time.sleep(4); shot('36_portrait'); sh('input -d 0 tap 800 257'); time.sleep(3); sh('input keyboard -d 0 text chr'); time.sleep(3); shot('38_portrait_search'); sh('input -d 0 tap 210 420'); time.sleep(6); shot('39_picked'); order('直放點選結果')

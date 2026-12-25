@@ -126,7 +126,9 @@ class WorkbenchActivity : Activity() {
     }
 
     override fun onConfigurationChanged(c: Configuration) {
-        super.onConfigurationChanged(c); root.post { relayout(false) }
+        super.onConfigurationChanged(c)
+        if (picker?.tag == "menu") closePicker() // 轉螢幕後選單位置就不對了
+        root.post { relayout(false) }
     }
 
     // ── 進出 ─────────────────────────────
@@ -583,7 +585,7 @@ class WorkbenchActivity : Activity() {
 
     private fun menu(x: Int, y: Int, items: List<Pair<String, () -> Unit>>) {
         if (picker != null) return
-        val layer = FrameLayout(this).apply { setOnClickListener { closePicker() } }
+        val layer = FrameLayout(this).apply { tag = "menu"; setOnClickListener { closePicker() } }
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; elevation = Hub.dp(12).toFloat()
             background = GradientDrawable().apply { setColor(0xFF33424D.toInt()); cornerRadius = Hub.dp(14).toFloat() }
