@@ -683,8 +683,11 @@ class WorkbenchActivity : Activity() {
         }
         grid.setOnItemClickListener { _, _, i, _ -> choose(i) }
         // 按鍵盤上的「搜尋」直接開第一個
-        search.setOnEditorActionListener { _, _, e ->
-            if (e == null || e.action == KeyEvent.ACTION_DOWN) { if (search.text.isNotBlank()) choose(0) }
+        search.setOnEditorActionListener { _, _, _ -> if (search.text.isNotBlank()) choose(0); true }
+        // 外接鍵盤的 Enter：輸入法有時會吃掉「按下」，所以看「放開」
+        search.setOnKeyListener { _, k, e ->
+            if (k != KeyEvent.KEYCODE_ENTER && k != KeyEvent.KEYCODE_NUMPAD_ENTER) return@setOnKeyListener false
+            if (e.action == KeyEvent.ACTION_UP && search.text.isNotBlank()) choose(0)
             true
         }
     }
