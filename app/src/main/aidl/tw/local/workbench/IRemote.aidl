@@ -16,6 +16,7 @@ interface IRemote {
     void park(int displayId) = 9;
     String report() = 10;
     oneway void focusDisplay(int displayId) = 11;
-    boolean setQuiet(String pkg, boolean quiet) = 12;
+    /** 回傳改之前的狀態：0 關、1 開、-1 這台不支援 */
+    int setMultiAudio(boolean on) = 12;
     void destroy() = 16777114;
 }

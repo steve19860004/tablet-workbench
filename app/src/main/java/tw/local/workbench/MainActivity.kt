@@ -116,7 +116,7 @@ class MainActivity : Activity() {
             "加 App" to "點 ＋",
             "移除" to "小窗往左滑",
             "排順序、固定" to "長按小窗，拖動或放開",
-            "兩個一起播" to "長按小窗（主視窗按 •••），選「不停掉別人的聲音」",
+            "只播一個聲音" to "按主視窗上面的 •••，取消「可以同時播放」",
             "回到全螢幕" to "從主視窗右下角往外滑"
         ).forEach { (a, b) ->
             val r = LinearLayout(this).apply { setPadding(0, Hub.dp(7), 0, Hub.dp(7)) }

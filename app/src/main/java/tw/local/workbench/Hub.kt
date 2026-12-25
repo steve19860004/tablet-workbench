@@ -45,25 +45,25 @@ object Hub {
         get() = prefs.getString("group", "")!!.split(",").filter { it.isNotBlank() }
         set(v) = prefs.edit().putString("group", v.joinToString(",")).apply()
 
-    /** 使用者選了「不停掉別人的聲音」的 App */
-    var quiet: Set<String>
-        get() = prefs.getStringSet("quiet", emptySet())!!.toSet()
-        set(v) = prefs.edit().putStringSet("quiet", v).apply()
-    /** 目前真的改了系統設定、還沒還原的 App；工作台意外中斷時，下次連線靠它還原 */
-    private var quietNow: Set<String>
-        get() = prefs.getStringSet("quietNow", emptySet())!!.toSet()
-        set(v) { prefs.edit().putStringSet("quietNow", v).commit() }
+    /** 工作台開著時，讓多個 App 可以同時播放 */
+    var together: Boolean
+        get() = prefs.getBoolean("together", true)
+        set(v) = prefs.edit().putBoolean("together", v).apply()
+    /** 是我們打開的、還沒還原；工作台意外中斷時，下次連線靠它還原 */
+    private var changedAudio: Boolean
+        get() = prefs.getBoolean("changedAudio", false)
+        set(v) { prefs.edit().putBoolean("changedAudio", v).commit() }
 
-    /** 請在 io 執行緒呼叫 */
-    fun applyQuiet(pkg: String, on: Boolean): Boolean {
+    /** 請在 io 執行緒呼叫。回傳有沒有成功 */
+    fun applyAudio(on: Boolean): Boolean {
         val r = remote ?: return false
-        if (on) quietNow = quietNow + pkg
-        val ok = runCatching { r.setQuiet(pkg, on) }.getOrDefault(false)
-        if (!on && ok) quietNow = quietNow - pkg
-        return ok
+        if (!on && !changedAudio) return true
+        val before = runCatching { r.setMultiAudio(on) }.getOrDefault(-1)
+        Log.i("Workbench", "multiAudio $before -> $on")
+        if (before < 0) return false
+        if (!on) changedAudio = false else if (before == 0) changedAudio = true
+        return true
     }
-
-    fun restoreQuiet() { quietNow.forEach { applyQuiet(it, false) } }
 
     fun init(c: Context) {
         app = c
@@ -83,7 +83,7 @@ object Hub {
         override fun onServiceConnected(n: ComponentName?, b: IBinder?) {
             binding = false
             remote = if (b != null && b.pingBinder()) IRemote.Stub.asInterface(b) else null
-            io.execute { if (!deskOpen) restoreQuiet() }
+            io.execute { if (!deskOpen) applyAudio(false) }
             ui.post { changed() }
         }
         override fun onServiceDisconnected(n: ComponentName?) {

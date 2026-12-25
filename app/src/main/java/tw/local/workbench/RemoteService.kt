@@ -110,11 +110,17 @@ class RemoteService(ctx: Context) : IRemote.Stub() {
 
     override fun focus(taskId: Int) = call(atms, "setFocusedTask", taskId)
 
-    /** 不讓這個 App 拿「音訊焦點」：它照樣能出聲，但不會害別的 App 暫停。還原時交回系統預設。 */
-    override fun setQuiet(pkg: String, quiet: Boolean): Boolean {
-        if (!Regex("[A-Za-z0-9_.]+").matches(pkg)) return false
-        val out = exec("cmd appops set $pkg TAKE_AUDIO_FOCUS ${if (quiet) "ignore" else "default"}")
-        return !out.contains("Error") && !out.contains("Exception")
+    /** Android 內建的「多個 App 可以同時出聲」。平常是關的，所以後播的會讓先播的暫停。 */
+    override fun setMultiAudio(on: Boolean): Int {
+        val before = exec("settings get system multi_audio_focus_enabled").trim() == "1"
+        return runCatching {
+            val b = Class.forName("android.os.ServiceManager").getMethod("getService", String::class.java)
+                .invoke(null, "audio") as android.os.IBinder
+            val s = Class.forName("android.media.IAudioService\$Stub")
+                .getMethod("asInterface", android.os.IBinder::class.java).invoke(null, b)!!
+            s.javaClass.getMethod("setMultiAudioFocusEnabled", Boolean::class.javaPrimitiveType).invoke(s, on)
+            if (before) 1 else 0
+        }.getOrElse { Log.w("Workbench", "multiAudio: ${it.cause ?: it}"); -1 }
     }
 
     /** 跟觸控走同一條排隊的路，保證「先切焦點、再點下去」，鍵盤才會每次都出來。 */
