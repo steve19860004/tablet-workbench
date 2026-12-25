@@ -53,7 +53,7 @@ class WorkbenchActivity : Activity() {
             clipChildren = false
         }
         bar = TextView(this).apply {
-            text = "•••"; textSize = 16f; gravity = Gravity.CENTER; setTextColor(0xCCFFFFFF.toInt())
+            text = "•••"; textSize = 20f; gravity = Gravity.CENTER; setTextColor(0xCCFFFFFF.toInt())
             includeFontPadding = false; contentDescription = "主視窗選單"
             setOnClickListener { mainMenu() }
         }
@@ -80,7 +80,10 @@ class WorkbenchActivity : Activity() {
             if (r - l != or - ol || bt - t != ob - ot) root.post { relayout(false) }
         }
         if (Build.VERSION.SDK_INT >= 33) onBackInvokedDispatcher.registerOnBackInvokedCallback(0) { back() }
+        root.background.alpha = 0
+        android.animation.ObjectAnimator.ofInt(root.background, "alpha", 0, 255).setDuration(200).start()
         root.post { relayout(false); enter(intent) }
+        if (Build.VERSION.SDK_INT >= 30) root.postDelayed({ if (!leaving) setTranslucent(false) }, 600)
     }
 
     @Deprecated("Android 12 以下用")
@@ -89,6 +92,8 @@ class WorkbenchActivity : Activity() {
     private fun back() {
         if (picker != null) { closePicker(); return }
         panes.firstOrNull()?.let { p -> Hub.io.execute { runCatching { Hub.remote?.key(p.display, KeyEvent.KEYCODE_BACK) } } }
+        // 返回鍵可能把 App 關掉了，快點把空的視窗收起來
+        root.postDelayed({ check() }, 500); root.postDelayed({ check() }, 1000)
     }
 
     override fun onNewIntent(i: Intent) { super.onNewIntent(i); setIntent(i); enter(i) }
@@ -101,7 +106,7 @@ class WorkbenchActivity : Activity() {
         focusMain()
     }
 
-    override fun onStop() { super.onStop(); Hub.showing = false; Hub.ui.removeCallbacks(poll) }
+    override fun onPause() { super.onPause(); Hub.showing = false; Hub.ui.removeCallbacks(poll) }
 
     override fun onDestroy() {
         Hub.showing = false
@@ -168,6 +173,8 @@ class WorkbenchActivity : Activity() {
                 .setDuration(220).setInterpolator(ease).start()
         }
         val all = panes.toList()
+        Log.i("Workbench", "exit")
+        if (Build.VERSION.SDK_INT >= 30) setTranslucent(true)
         Hub.ui.postDelayed({
             Hub.io.execute {
                 val r = Hub.remote
@@ -339,23 +346,24 @@ class WorkbenchActivity : Activity() {
 
     /** 主視窗裡的 App 被關掉，或被別的地方叫走時，把空的視窗收掉。 */
     private val poll = object : Runnable {
-        override fun run() {
-            if (leaving) return
-            val snap = panes.toList()
-            Hub.io.execute {
-                if (Hub.remote == null) {
-                    Hub.ui.post { Hub.toast("Shizuku 斷線了，工作台已結束"); finish() }
-                    return@execute
-                }
-                val t = Hub.tasks()
-                Hub.ui.post {
-                    if (leaving || t.isEmpty()) return@post
-                    val now = SystemClock.uptimeMillis()
-                    snap.filter { p -> !p.closed && p.display > 0 && now - p.born > 5000 && t.none { it.display == p.display } }
-                        .forEach { close(it) }
-                }
+        override fun run() { check(); if (!leaving) Hub.ui.postDelayed(this, 2000) }
+    }
+
+    private fun check() {
+        if (leaving) return
+        val snap = panes.toList()
+        Hub.io.execute {
+            if (Hub.remote == null) {
+                Hub.ui.post { Hub.toast("Shizuku 斷線了，工作台已結束"); finish() }
+                return@execute
             }
-            Hub.ui.postDelayed(this, 2000)
+            val t = Hub.tasks()
+            Hub.ui.post {
+                if (leaving || t.isEmpty()) return@post
+                val now = SystemClock.uptimeMillis()
+                snap.filter { p -> !p.closed && p.display > 0 && now - p.born > 5000 && t.none { it.display == p.display } }
+                    .forEach { close(it) }
+            }
         }
     }
 

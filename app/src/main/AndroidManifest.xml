@@ -41,7 +41,7 @@
             android:resizeableActivity="false"
             android:windowSoftInputMode="adjustNothing"
             android:enableOnBackInvokedCallback="true"
-            android:theme="@android:style/Theme.DeviceDefault.NoActionBar"
+            android:theme="@style/Desk"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|density|uiMode" />
 
         <service
