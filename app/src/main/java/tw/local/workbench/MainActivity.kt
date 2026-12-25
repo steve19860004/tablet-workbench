@@ -99,6 +99,8 @@ class MainActivity : Activity() {
         }
         card("啟用工作台", if (ready) "打開後就能離開這個畫面，在任何 App 裡使用" else "先完成上面兩項", sw, null)
 
+        card("黑盒子", "看這個 App 什麼時候、為什麼被系統關掉", null) { tw.local.blackbox.BlackBox.open(this) }
+
         root.addView(text("怎麼用", 19f).apply { typeface = Typeface.DEFAULT_BOLD; setPadding(0, Hub.dp(28), 0, Hub.dp(6)) })
         listOf(
             "打開" to "在任何 App 裡，從右下角的小圓弧往內滑",
