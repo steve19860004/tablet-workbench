@@ -45,21 +45,38 @@ def ptap(k):
     if b: x,y=(b if len(b)==2 else mid(b)); sh(f'input -d 0 tap {x} {y}')
 def order(t): print('== 順序',t,lay())
 
-print(sh('pm list packages | grep -E "deskclock|documentsui|contacts|calculator|messaging"'))
+D='com.google.android.dialer'; Y='com.google.android.youtube'
+def media(t):
+    o=sh('dumpsys media_session'); m=re.findall(r'package=(\S+).*?state=PlaybackState \{state=(\w+)(?:\(\d\))?, position=(\d+)',o,re.S)
+    a=sh('dumpsys audio'); f=re.search(r'Audio Focus stack entries.*?:(.*?)\n\s*\n',a,re.S)
+    print('♪',t,[x for x in m][:3],'焦點',re.findall(r'pack: (\S+)',f[1])[-2:] if f else None,flush=True)
+def kb():
+    o=sh('dumpsys input_method'); w=sh('dumpsys window InputMethod')
+    return ('mInputShown=true' in o and 'isOnScreen=true' in w and 'isVisible=true' in w, re.findall(r'mCurTokenDisplayId=\d+',o)[:1], re.findall(r'mCurFocusedWindow\S*=\S+ ?\S* ?\S*',o)[:1])
+
+sh('settings put secure show_ime_with_hard_keyboard 1'); sh('settings put system screen_off_timeout 1800000')
 sh('am start -n tw.local.workbench/.MainActivity'); time.sleep(5)
 tap('啟用工作台'); time.sleep(2)
-sh('settings put secure show_ime_with_hard_keyboard 1'); sh('monkey -p %s -c android.intent.category.LAUNCHER 1'%S); time.sleep(8)
-sh('monkey -p %s -c android.intent.category.LAUNCHER 1'%K); time.sleep(8)
-sh('monkey -p %s -c android.intent.category.LAUNCHER 1'%C); time.sleep(12); shot('03_before'); tasks('打開前')
-x,y=corner(); swipe(x,y,x-300,y-200); shot('04_opening'); shot('04b'); time.sleep(7); shot('05_open'); tasks('打開後'); order('打開後')
-ptap('plus'); time.sleep(4); shot('30_picker')
-sh('input -d 0 tap 1280 257'); time.sleep(3)
-for w in ('phone','map'):
-    if w!='phone': ptap('plus'); time.sleep(4); sh('input -d 0 tap 1280 257'); time.sleep(3)
-    sh('input keyboard -d 0 text '+w); time.sleep(2); sh('input keyboard -d 0 keyevent 66'); time.sleep(6)
-order('加滿')
-ptap('bar'); time.sleep(2); shot('40_menu'); b=lay()['bar']; sh(f'input -d 0 tap {b[0]} {b[1]+76}'); time.sleep(4); shot('41_full_picker')
-sh('input -d 0 tap 1280 257'); time.sleep(3); sh('input keyboard -d 0 text you'); time.sleep(3); shot('42_cal'); sh('input keyboard -d 0 keyevent 66'); time.sleep(6); order('滿了再加')
-sh('settings put system accelerometer_rotation 0; settings put system user_rotation 1'); time.sleep(5)
-d=lay(); k=[k for k in d if k not in('plus','bar')][1]; b=d[k]; print('移除',k); x,y=mid(b); swipe(x,y,x-300,y,150); time.sleep(3)
-order('移除後'); ptap('plus'); time.sleep(4); shot('36_portrait'); sh('input -d 0 tap 800 257'); time.sleep(3); sh('input keyboard -d 0 text chr'); time.sleep(3); shot('38_portrait_search'); sh('input -d 0 tap 210 420'); time.sleep(6); shot('39_picked'); order('直放點選結果')
+for p in (K,D): sh('monkey -p %s -c android.intent.category.LAUNCHER 1'%p); time.sleep(8)
+sh('pm grant com.google.android.youtube android.permission.POST_NOTIFICATIONS')
+print(sh('am start -a android.intent.action.VIEW -d "https://www.youtube.com/watch?v=aqz-KE-bpKQ" -p '+Y)); time.sleep(25); shot('01_youtube'); media('全螢幕')
+sh('monkey -p %s -c android.intent.category.LAUNCHER 1'%C); time.sleep(10); media('離開YT後')
+x,y=corner(); swipe(x,y,x-300,y-200); time.sleep(12); order('打開後'); shot('02_open'); media('剛打開')
+ptap(Y); time.sleep(6); shot('03_ytmain'); media('YT 主位')
+m=lay()[Y]; 
+if '--' : sh(f'input -d 0 tap {(m[0]+m[2])//2} {m[1]+400}'); time.sleep(3); shot('04_yttap'); media('點一下')
+ptap(C); time.sleep(3); media('換到小窗')
+bad=0
+for n in range(8):
+    who=C if n%2==0 else D
+    if n: ptap(who); time.sleep(1.5 if n<4 else .4)
+    m=lay()[who]; sh(f'input -d 0 tap {m[0]+400} {m[1]+60}'); time.sleep(3); r=kb(); print('⌨',n,who,r,flush=True)
+    if not r[0]: bad+=1; shot('kb_fail_%d'%n)
+    else:
+        swipe(3,800,500,800,150); time.sleep(1.5)
+print('⌨ 沒出現',bad,'/ 8'); media('打字後')
+for k in range(12): time.sleep(15); media('小窗 %d 秒'%((k+1)*15))
+shot('05_after'); sh('input keyboard -d 0 keyevent 3'); time.sleep(3); media('回桌面')
+for k in range(5): time.sleep(15); media('桌面 %d 秒'%((k+1)*15))
+print(subprocess.run("adb logcat -d -b events | grep -iE 'am_freeze|am_kill|am_anr|wm_pause_activity|wm_stop_activity|wm_on_top_resumed' | tail -60",shell=True,capture_output=True,text=True).stdout)
+print(subprocess.run("adb logcat -d | grep -iE 'Ignoring (show|hide)|requestAudioFocus|abandonAudioFocus|not served|InputMethodManagerService.*(W|E) ' | tail -60",shell=True,capture_output=True,text=True).stdout)
