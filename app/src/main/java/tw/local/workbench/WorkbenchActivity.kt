@@ -45,8 +45,6 @@ class WorkbenchActivity : Activity() {
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
         if (Hub.remote == null) { Hub.toast("Shizuku 還沒連線"); finish(); return }
-        Hub.deskOpen = true
-        Hub.io.execute { if (Hub.together) Hub.applyAudio(true) }
         window.setDecorFitsSystemWindows(false)
         window.statusBarColor = Color.TRANSPARENT
         window.navigationBarColor = Color.TRANSPARENT
@@ -114,8 +112,6 @@ class WorkbenchActivity : Activity() {
 
     override fun onDestroy() {
         Hub.showing = false
-        Hub.deskOpen = false
-        Hub.io.execute { if (!Hub.deskOpen) Hub.applyAudio(false) }
         Hub.ui.removeCallbacks(poll)
         glass?.remove()
         panes.forEach { it.closed = true }
@@ -574,15 +570,6 @@ class WorkbenchActivity : Activity() {
         ))
     }
 
-    private fun toggleTogether() {
-        val on = !Hub.together
-        Hub.io.execute {
-            if (!Hub.applyAudio(on)) return@execute Hub.toast("這台平板不支援，沒有變更").let {}
-            Hub.together = on
-            Hub.toast(if (on) "可以同時播放，不會互相暫停" else "一次只播一個，後播的會讓前一個暫停")
-        }
-    }
-
     private fun mainMenu() {
         val pl = plan ?: return
         if (panes.isEmpty()) return
@@ -590,7 +577,7 @@ class WorkbenchActivity : Activity() {
             "加入 App" to { showPicker() },
             "全螢幕" to { exit() },
             (if (Hub.side) "小窗改放上面" else "小窗改放左邊") to { Hub.side = !Hub.side; relayout(true) },
-            ((if (Hub.together) "✓ " else "") + "可以同時播放") to { toggleTogether() },
+            ((if (Hub.together) "✓ " else "") + "可以同時播放") to { Hub.setTogether(!Hub.together) },
             "移除這個視窗" to { panes.firstOrNull()?.let { close(it) } ?: Unit }
         ))
     }

@@ -97,11 +97,11 @@ def menu(n): ptap('bar'); time.sleep(1.5); b=lay()['bar']; sh(f'input -d 0 tap {
 sh(f'am start -n {A}/tw.local.player.P'); time.sleep(6); st('開工作台之前'); sh(f'am start -n {B}/tw.local.player.P'); time.sleep(6)
 x,y=corner(); swipe(x,y,x-300,y-200); time.sleep(12); order('打開後'); st('打開後')
 ptap('bar'); time.sleep(1.5); shot('10_menu'); sh('input -d 0 tap 2300 1400'); time.sleep(1)
-press(); st('① 點2播放（可同時播）'); ptap(A); time.sleep(2); press(); st('② 換1按播放'); ptap(B); time.sleep(2); press(); time.sleep(8); st('③ 換回2：都要在播')
-menu(3); shot('11_off'); st('④ 關掉「可以同時播放」')
-ptap(A); time.sleep(2); press(); time.sleep(8); st('⑤ 換1按播放'); ptap(B); time.sleep(2); press(); time.sleep(8); st('⑥ 換回2按播放：1 應該被停掉')
-menu(3); st('⑦ 再打開'); ptap(A); time.sleep(2); press(); time.sleep(8); st('⑧ 換1按播放：都要在播')
-b=lay(); b=b[next(iter(b))]; swipe(b[2]-25,b[3]-25,b[2]+20,b[3]+60,120); time.sleep(6); st('⑨ 退出後開關要還原'); shot('12_exit'); tasksz=tasks('退出後')
+press(); time.sleep(8); st('① 開關關著，點2播放：1 應該被停掉')
+menu(3); shot('11_on'); time.sleep(3); st('② 打開「可以同時播放」'); print(sh('dumpsys audio | grep -i "Multi Audio Focus enabled"').strip())
+press(); time.sleep(6); st('③ 點2播放'); ptap(A); time.sleep(2); press(); time.sleep(8); st('④ 換1按播放：都要在播'); ptap(B); time.sleep(2); press(); time.sleep(8); st('⑤ 換回2按播放：都要在播')
+time.sleep(20); st('⑥ 20 秒後'); ptap('bar'); time.sleep(1.5); shot('11b_menu'); sh('input -d 0 tap 2300 1400'); time.sleep(1)
+b=lay(); b=b[next(iter(b))]; swipe(b[2]-25,b[3]-25,b[2]+20,b[3]+60,120); time.sleep(6); st('⑦ 退出後'); shot('12_exit'); tasksz=tasks('退出後')
 sh(f'am force-stop {A}; am force-stop {B}'); 
 sh('monkey -p %s -c android.intent.category.LAUNCHER 1'%C); time.sleep(8); x,y=corner(); swipe(x,y,x-300,y-200); time.sleep(12); order('鍵盤測試前')
 if D not in lay():

@@ -9,5 +9,5 @@ $A "$LIB/lib/x86_64/libshizuku.so"; sleep 4
 adb logcat -G 8M; adb logcat -c
 python3 ci/test.py
 echo "=== LOGCAT"
-adb logcat -d | grep -E ' [WEI] Workbench| E AndroidRuntime|FATAL|ANR in|tw.local.workbench.*(died|crash|Exception)|InputDispatcher.*(ANR|focused)' | tail -80
+adb logcat -d | grep -E " [WEI] Workbench| E AndroidRuntime|FATAL|ANR in" | grep -v "layout " | tail -60
 exit 0

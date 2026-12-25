@@ -110,17 +110,25 @@ class RemoteService(ctx: Context) : IRemote.Stub() {
 
     override fun focus(taskId: Int) = call(atms, "setFocusedTask", taskId)
 
-    /** Android 內建的「多個 App 可以同時出聲」。平常是關的，所以後播的會讓先播的暫停。 */
+    /**
+     * Android 內建的「多個 App 可以同時出聲」，平常是關的，所以後播的會讓先播的暫停。
+     * 每切換一次系統都會讓正在播的停一下，所以只在使用者按開關時才切，不跟著工作台開關。
+     */
     override fun setMultiAudio(on: Boolean): Int {
-        val before = exec("settings get system multi_audio_focus_enabled").trim() == "1"
-        return runCatching {
+        val want = if (on) "1" else "0"
+        fun now() = exec("settings get system multi_audio_focus_enabled").trim()
+        runCatching {
             val b = Class.forName("android.os.ServiceManager").getMethod("getService", String::class.java)
                 .invoke(null, "audio") as android.os.IBinder
             val s = Class.forName("android.media.IAudioService\$Stub")
                 .getMethod("asInterface", android.os.IBinder::class.java).invoke(null, b)!!
-            s.javaClass.getMethod("setMultiAudioFocusEnabled", Boolean::class.javaPrimitiveType).invoke(s, on)
-            if (before) 1 else 0
-        }.getOrElse { Log.w("Workbench", "multiAudio: ${it.cause ?: it}"); -1 }
+            s.javaClass.methods.first { it.name == "setMultiAudioFocusEnabled" }.apply { isAccessible = true }.invoke(s, on)
+        }.onFailure { Log.w("Workbench", "multiAudio: ${it.cause ?: it}") }
+        val v = now()
+        if (v == want || (!on && v != "1")) return 0
+        // 直接切不行就寫設定，下次開機時系統會讀
+        exec("settings put system multi_audio_focus_enabled $want")
+        return if (now() == want) 1 else -1
     }
 
     /** 跟觸控走同一條排隊的路，保證「先切焦點、再點下去」，鍵盤才會每次都出來。 */

@@ -26,9 +26,6 @@ object Hub {
     private var binding = false
     val listeners = mutableSetOf<() -> Unit>()
 
-    /** 工作台開著（不一定在畫面上） */
-    @Volatile var deskOpen = false
-
     /** 工作台目前在畫面上 */
     var showing = false
         set(v) { field = v; changed() }
@@ -45,24 +42,20 @@ object Hub {
         get() = prefs.getString("group", "")!!.split(",").filter { it.isNotBlank() }
         set(v) = prefs.edit().putString("group", v.joinToString(",")).apply()
 
-    /** 工作台開著時，讓多個 App 可以同時播放 */
-    var together: Boolean
-        get() = prefs.getBoolean("together", true)
-        set(v) = prefs.edit().putBoolean("together", v).apply()
-    /** 是我們打開的、還沒還原；工作台意外中斷時，下次連線靠它還原 */
-    private var changedAudio: Boolean
-        get() = prefs.getBoolean("changedAudio", false)
-        set(v) { prefs.edit().putBoolean("changedAudio", v).commit() }
+    /** 多個 App 可以同時播放（系統設定，整台平板都有效） */
+    val together: Boolean
+        get() = android.provider.Settings.System.getString(app.contentResolver, "multi_audio_focus_enabled") == "1"
 
-    /** 請在 io 執行緒呼叫。回傳有沒有成功 */
-    fun applyAudio(on: Boolean): Boolean {
-        val r = remote ?: return false
-        if (!on && !changedAudio) return true
-        val before = runCatching { r.setMultiAudio(on) }.getOrDefault(-1)
-        Log.i("Workbench", "multiAudio $before -> $on")
-        if (before < 0) return false
-        if (!on) changedAudio = false else if (before == 0) changedAudio = true
-        return true
+    fun setTogether(on: Boolean) = io.execute {
+        val r = runCatching { remote!!.setMultiAudio(on) }.getOrDefault(-1)
+        Log.i("Workbench", "multiAudio $on -> $r")
+        toast(when {
+            r < 0 -> "這台平板不讓改，沒有變更"
+            r == 1 -> "已設定，重新開機後生效"
+            on -> "可以同時播放了。正在播的會先停一下，再按播放就好"
+            else -> "恢復成一次只播一個"
+        })
+        ui.post { changed() }
     }
 
     fun init(c: Context) {
@@ -83,7 +76,6 @@ object Hub {
         override fun onServiceConnected(n: ComponentName?, b: IBinder?) {
             binding = false
             remote = if (b != null && b.pingBinder()) IRemote.Stub.asInterface(b) else null
-            io.execute { if (!deskOpen) applyAudio(false) }
             ui.post { changed() }
         }
         override fun onServiceDisconnected(n: ComponentName?) {

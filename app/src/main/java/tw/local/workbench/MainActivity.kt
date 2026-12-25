@@ -99,6 +99,11 @@ class MainActivity : Activity() {
         }
         card("啟用工作台", if (ready) "打開後就能離開這個畫面，在任何 App 裡使用" else "先完成上面兩項", sw, null)
 
+        if (ready && Hub.remote != null) card("可以同時播放",
+            "兩個 App 的影片不會互相暫停。整台平板都有效，移除本 App 前請先關掉", Switch(this).apply {
+                isChecked = Hub.together; contentDescription = "可以同時播放"
+                setOnCheckedChangeListener { _, on -> Hub.setTogether(on) }
+            }, null)
         if (ready) card("影片自己停掉？", "點這裡複製紀錄，貼給開發者就能查原因", null) {
             val rep = runCatching { Hub.remote?.report() }.getOrNull().orEmpty()
             if (rep.isBlank()) Hub.toast("目前沒有紀錄。等影片停掉後再來按") else {
@@ -116,7 +121,6 @@ class MainActivity : Activity() {
             "加 App" to "點 ＋",
             "移除" to "小窗往左滑",
             "排順序、固定" to "長按小窗，拖動或放開",
-            "只播一個聲音" to "按主視窗上面的 •••，取消「可以同時播放」",
             "回到全螢幕" to "從主視窗右下角往外滑"
         ).forEach { (a, b) ->
             val r = LinearLayout(this).apply { setPadding(0, Hub.dp(7), 0, Hub.dp(7)) }

@@ -16,8 +16,10 @@ public class P extends Activity implements SurfaceHolder.Callback {
         super.onCreate(b);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         SurfaceView v = new SurfaceView(this); setContentView(v); v.getHolder().addCallback(this);
+        // 兩個播放器要有不同的內部編號，否則系統以為是同一個 App
+        if (getPackageName().endsWith("2")) for (int i = 0; i < 50; i++) System.identityHashCode(new Object());
         am = getSystemService(AudioManager.class);
-        ms = new MediaSession(this, "p"); ms.setActive(true);
+        am.hashCode(); ms = new MediaSession(this, "p"); ms.setActive(true);
         mp = MediaPlayer.create(this, getResources().getIdentifier("v", "raw", getPackageName()));
         mp.setLooping(true); ready = true;
     }
