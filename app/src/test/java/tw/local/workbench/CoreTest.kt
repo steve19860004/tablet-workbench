@@ -45,4 +45,18 @@ RootTask id=1 bounds=[0,0][2560,1600] displayId=0 userId=0
         assertEquals(listOf(0, 4), AppSearch.rank(a, "Goo gle"))
         assertEquals(emptyList<Int>(), AppSearch.rank(a, "zzz"))
     }
+
+    @Test fun parsesMediaState() {
+        val m = MediaParser.parse("""
+    YouTube player com.google.android.youtube/x (userId=0)
+      ownerPid=1, ownerUid=1, userId=0
+      package=com.google.android.youtube
+      state=PlaybackState {state=PLAYING(3), position=1, buffered position=0}
+      package=com.android.server.telecom
+      state=null
+      package=a.b
+      state=PlaybackState {state=2, position=0}
+""")
+        assertEquals(mapOf("com.google.android.youtube" to "PLAYING", "a.b" to "PAUSED"), m)
+    }
 }

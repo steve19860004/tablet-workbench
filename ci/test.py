@@ -58,25 +58,29 @@ sh('settings put secure show_ime_with_hard_keyboard 1'); sh('settings put system
 sh('am start -n tw.local.workbench/.MainActivity'); time.sleep(5)
 tap('啟用工作台'); time.sleep(2)
 for p in (K,D): sh('monkey -p %s -c android.intent.category.LAUNCHER 1'%p); time.sleep(8)
-sh('pm grant com.google.android.youtube android.permission.POST_NOTIFICATIONS')
-print(sh('am start -a android.intent.action.VIEW -d "https://www.youtube.com/watch?v=aqz-KE-bpKQ" -p '+Y)); time.sleep(25); shot('01_youtube'); media('全螢幕')
-sh('monkey -p %s -c android.intent.category.LAUNCHER 1'%C); time.sleep(10); media('離開YT後')
-x,y=corner(); swipe(x,y,x-300,y-200); time.sleep(12); order('打開後'); shot('02_open'); media('剛打開')
-ptap(Y); time.sleep(6); shot('03_ytmain'); media('YT 主位')
-m=lay()[Y]; 
-if '--' : sh(f'input -d 0 tap {(m[0]+m[2])//2} {m[1]+400}'); time.sleep(3); shot('04_yttap'); media('點一下')
-ptap(C); time.sleep(3); media('換到小窗')
+V='tw.local.player'
+def pl(t):
+    o=subprocess.run(['adb','logcat','-d','-s','Player:I'],capture_output=True,text=True).stdout.splitlines()
+    st=re.findall(r'state=PlaybackState \{state=(\w+)',(sh('dumpsys media_session').split('package='+V)+[''])[1][:900])[:1]
+    w=re.findall(r'mWakefulness=\w+',sh('dumpsys power'))[:1]
+    print('♪',t,st,w,'最後事件：',' '.join(o[-1].split()[1:2]+o[-1].split()[6:]) if o else '',flush=True)
+sh('am start -n tw.local.player/.P'); time.sleep(8); pl('全螢幕')
+sh('monkey -p %s -c android.intent.category.LAUNCHER 1'%C); time.sleep(8); pl('離開後')
+x,y=corner(); swipe(x,y,x-300,y-200); time.sleep(12); order('打開後'); shot('02_open'); pl('小窗')
 bad=0
-for n in range(8):
+for n in range(12):
     who=C if n%2==0 else D
-    if n: ptap(who); time.sleep(1.5 if n<4 else .4)
-    m=lay()[who]; sh(f'input -d 0 tap {m[0]+400} {m[1]+60}'); time.sleep(3); r=kb(); print('⌨',n,who,r,flush=True)
+    if n: ptap(who); time.sleep(1.5 if n<6 else .5)
+    m=lay()[who]; sh(f'input -d 0 tap {m[0]+400} {m[1]+60}'); time.sleep(3); r=kb(); print('⌨',n,who,r[:2],flush=True)
     if not r[0]: bad+=1; shot('kb_fail_%d'%n)
     else:
+        if n==3: shot('kb_ok')
         swipe(3,800,500,800,150); time.sleep(1.5)
-print('⌨ 沒出現',bad,'/ 8'); media('打字後')
-for k in range(12): time.sleep(15); media('小窗 %d 秒'%((k+1)*15))
-shot('05_after'); sh('input keyboard -d 0 keyevent 3'); time.sleep(3); media('回桌面')
-for k in range(5): time.sleep(15); media('桌面 %d 秒'%((k+1)*15))
-print(subprocess.run("adb logcat -d -b events | grep -iE 'am_freeze|am_kill|am_anr|wm_pause_activity|wm_stop_activity|wm_on_top_resumed' | tail -60",shell=True,capture_output=True,text=True).stdout)
-print(subprocess.run("adb logcat -d | grep -iE 'Ignoring (show|hide)|requestAudioFocus|abandonAudioFocus|not served|InputMethodManagerService.*(W|E) ' | tail -60",shell=True,capture_output=True,text=True).stdout)
+print('⌨ 沒出現',bad,'/ 12'); pl('打字後')
+sh('settings put system screen_off_timeout 30000')
+for k in range(12): time.sleep(15); pl('小窗不碰 %d 秒'%((k+1)*15))
+shot('05_after'); sh('input keyevent 224'); time.sleep(2); pl('叫醒後')
+sh('input keyboard -d 0 keyevent 3'); time.sleep(3); pl('回桌面')
+for k in range(6): time.sleep(15); pl('桌面 %d 秒'%((k+1)*15))
+print(subprocess.run("adb logcat -d -s Player:I | cut -c7-200",shell=True,capture_output=True,text=True).stdout)
+sh('input keyevent 224'); sh('am start -n tw.local.workbench/.MainActivity'); time.sleep(3); shot('06_main')

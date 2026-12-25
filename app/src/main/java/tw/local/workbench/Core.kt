@@ -90,3 +90,23 @@ object AppSearch {
         }.sortedBy { it.second }.map { it.first }
     }
 }
+
+/** 從 dumpsys media_session 讀出每個 App 的播放狀態。 */
+object MediaParser {
+    private val pkgRe = Regex("""\bpackage=(\S+)""")
+    private val stateRe = Regex("""state=PlaybackState \{state=(\w+)""")
+
+    fun parse(text: String): Map<String, String> {
+        val out = LinkedHashMap<String, String>()
+        var pkg: String? = null
+        for (line in text.lines()) {
+            pkgRe.find(line)?.let { pkg = it.groupValues[1] }
+            val s = stateRe.find(line)?.groupValues?.get(1) ?: continue
+            val p = pkg ?: continue
+            // 舊系統只寫數字
+            val name = when (s) { "3" -> "PLAYING"; "2" -> "PAUSED"; "6" -> "BUFFERING"; else -> s }
+            if (out[p] != "PLAYING") out[p] = name
+        }
+        return out
+    }
+}

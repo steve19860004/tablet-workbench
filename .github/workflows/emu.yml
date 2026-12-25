@@ -17,7 +17,14 @@ jobs:
         with: { distribution: temurin, java-version: "17" }
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: "8.11.1" }
-      - run: gradle :app:testReleaseUnitTest :app:assembleRelease --no-daemon && cp app/build/outputs/apk/release/app-release.apk app.apk
+      - name: 編譯
+        env: { CI_PLAYER: "1" }
+        run: |
+          sudo apt-get install -y -qq ffmpeg > /dev/null
+          mkdir -p ci/player/src/main/res/raw
+          ffmpeg -v error -f lavfi -i testsrc=s=640x360:r=24:d=60 -f lavfi -i sine=d=60 -pix_fmt yuv420p -c:v libx264 -preset ultrafast -c:a aac ci/player/src/main/res/raw/v.mp4
+          gradle :app:testReleaseUnitTest :app:assembleRelease :player:assembleDebug --no-daemon
+          cp app/build/outputs/apk/release/app-release.apk app.apk; cp ci/player/build/outputs/apk/debug/player-debug.apk player.apk
       - name: 開 KVM、下載 Shizuku
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |

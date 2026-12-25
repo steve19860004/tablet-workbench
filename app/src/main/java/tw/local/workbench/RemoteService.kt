@@ -53,11 +53,12 @@ class RemoteService(ctx: Context) : IRemote.Stub() {
             .apply { isAccessible = true }.newInstance(shellCtx)
         var flags = 1 or 8 or (1 shl 6)                       // 公開、只放自己的內容、可觸控
         if (Build.VERSION.SDK_INT >= 33) flags = flags or (1 shl 10) or (1 shl 13) // 受信任、不出觸控聲
-        if (Build.VERSION.SDK_INT >= 34) flags = flags or (1 shl 14)               // 有自己的焦點
+        // 不要加「有自己的焦點」（1 shl 14）：每個視窗都自認有焦點時，換位後系統不知道輸入法該給誰，鍵盤就不出來
         val d = dm.createVirtualDisplay("workbench", w, h, dpi, surface, flags)
             ?: throw IllegalStateException("建立虛擬螢幕失敗")
         val id = d.display.displayId
         displays[id] = d
+        recorder.start()
         // 鍵盤顯示在該視窗裡；App 要求直橫向時不要把整個虛擬螢幕轉過去
         call(wms, "setDisplayImePolicy", id, 0)
         call(wms, "setIgnoreOrientationRequest", id, true)
@@ -77,7 +78,10 @@ class RemoteService(ctx: Context) : IRemote.Stub() {
     /** 關掉畫面但留著 App，等退出工作台時再一起放回平板 */
     override fun park(displayId: Int) { displays[displayId]?.surface = null }
 
-    override fun touch(displayId: Int, e: MotionEvent) = inject(displayId, e)
+    override fun touch(displayId: Int, e: MotionEvent) { recorder.lastTouch = SystemClock.uptimeMillis(); inject(displayId, e) }
+
+    private val recorder = PauseRecorder(::exec) { displays.isNotEmpty() }
+    override fun report(): String = recorder.report()
 
     override fun key(displayId: Int, code: Int) {
         val t = SystemClock.uptimeMillis()

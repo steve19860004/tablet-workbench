@@ -99,6 +99,16 @@ class MainActivity : Activity() {
         }
         card("啟用工作台", if (ready) "打開後就能離開這個畫面，在任何 App 裡使用" else "先完成上面兩項", sw, null)
 
+        if (ready) card("影片自己停掉？", "點這裡複製紀錄，貼給開發者就能查原因", null) {
+            val rep = runCatching { Hub.remote?.report() }.getOrNull().orEmpty()
+            if (rep.isBlank()) Hub.toast("目前沒有紀錄。等影片停掉後再來按") else {
+                val v = packageManager.getPackageInfo(packageName, 0).versionName
+                getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(
+                    android.content.ClipData.newPlainText("log", "平板工作台 $v｜${Build.MODEL}｜Android ${Build.VERSION.RELEASE}｜${Build.DISPLAY}\n$rep"))
+                Hub.toast("已複製")
+            }
+        }
+
         root.addView(text("怎麼用", 19f).apply { typeface = Typeface.DEFAULT_BOLD; setPadding(0, Hub.dp(28), 0, Hub.dp(6)) })
         listOf(
             "打開" to "在任何 App 裡，從右下角的小圓弧往內滑",

@@ -307,7 +307,9 @@ class WorkbenchActivity : Activity() {
                         "-c android.intent.category.LAUNCHER -f 0x10200000 -n '$c'")
                 }
                 if (out.contains("Error") || out.contains("Exception")) Log.w("Workbench", "${p.pkg}: $out")
-                Hub.ui.post { if (p === panes.firstOrNull()) focusMain() }
+                // 開小窗會把焦點帶走，所以不管開的是哪一個，都把焦點還給主視窗
+                Hub.ui.postDelayed({ if (!leaving) focusMain() }, 250)
+                Hub.ui.postDelayed({ if (!leaving && picker == null) focusMain() }, 1500)
             } catch (e: Throwable) {
                 Log.e("Workbench", "start ${p.pkg}", e)
                 Hub.toast("${label(p.pkg)} 打不開：${e.message}")
