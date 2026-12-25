@@ -1,0 +1,57 @@
+name: 打包 APK
+
+on:
+  push:
+    branches: [ main ]
+    paths-ignore: ['**.md']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+
+      - name: 解開簽章（有設 Secrets 才會用）
+        env:
+          KS_B64: ${{ secrets.SIGNING_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KS_B64" ]; then
+            echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/release.keystore"
+            echo "SIGNING_KEYSTORE_FILE=$RUNNER_TEMP/release.keystore" >> "$GITHUB_ENV"
+            echo "SIGNED=正式簽章（之後可以直接覆蓋安裝）" >> "$GITHUB_ENV"
+          else
+            echo "SIGNED=⚠️ 測試簽章：下一版要先移除舊版才能安裝" >> "$GITHUB_ENV"
+          fi
+
+      - name: 測試並編譯
+        env:
+          SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+        run: gradle :app:testReleaseUnitTest :app:assembleRelease --no-daemon --stacktrace
+
+      - name: 整理檔名與版本
+        run: |
+          echo "VER=$(grep -oP 'versionName\s*=\s*"\K[^"]+' app/build.gradle.kts)" >> "$GITHUB_ENV"
+          cp app/build/outputs/apk/release/app-release.apk TabletWorkbench.apk
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ env.VER }}-b${{ github.run_number }}
+          target_commitish: ${{ github.sha }}
+          name: 平板工作台 v${{ env.VER }}（build ${{ github.run_number }}）
+          body: |
+            簽章：${{ env.SIGNED }}
+          files: TabletWorkbench.apk
+          make_latest: true
