@@ -344,10 +344,7 @@ class WorkbenchActivity : Activity() {
 
     private fun focusMain() {
         val p = panes.firstOrNull() ?: return
-        Hub.io.execute {
-            if (p.display <= 0) return@execute
-            Hub.tasks().firstOrNull { it.display == p.display }?.let { runCatching { Hub.remote?.focus(it.id) } }
-        }
+        if (p.display > 0) runCatching { Hub.remote?.focusDisplay(p.display) }
     }
 
     private fun area(): Box {

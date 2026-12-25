@@ -9,7 +9,7 @@ import android.view.*;
 
 /** 像影片 App 一樣：要音訊焦點、有 MediaSession、保持螢幕亮，離開畫面就暫停；每個事件都記下來。 */
 public class P extends Activity implements SurfaceHolder.Callback {
-    MediaPlayer mp; MediaSession ms; AudioManager am; boolean ready;
+    MediaPlayer mp; MediaSession ms; AudioManager am; boolean ready; AudioFocusRequest req;
     final Handler h = new Handler(Looper.getMainLooper());
     void log(String s) { Log.i("Player", s + " pos=" + (mp != null && ready ? mp.getCurrentPosition() : -1)); }
     @Override protected void onCreate(Bundle b) {
@@ -26,9 +26,9 @@ public class P extends Activity implements SurfaceHolder.Callback {
             .setState(s, mp.getCurrentPosition(), 1f).build());
     }
     void play() {
-        AudioFocusRequest r = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+        if (req == null) req = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
             .setOnAudioFocusChangeListener(c -> { log("焦點變化 " + c); if (c < 0) pause("失去音訊焦點"); }).build();
-        log("要焦點 " + am.requestAudioFocus(r)); mp.start(); state(PlaybackState.STATE_PLAYING);
+        log("要焦點 " + am.requestAudioFocus(req)); mp.start(); state(PlaybackState.STATE_PLAYING);
     }
     void pause(String why) { log("暫停：" + why); if (mp.isPlaying()) mp.pause(); state(PlaybackState.STATE_PAUSED); }
     @Override public void surfaceCreated(SurfaceHolder s) { log("surfaceCreated"); mp.setDisplay(s); }

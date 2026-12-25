@@ -110,6 +110,13 @@ class RemoteService(ctx: Context) : IRemote.Stub() {
 
     override fun focus(taskId: Int) = call(atms, "setFocusedTask", taskId)
 
+    /** 跟觸控走同一條排隊的路，保證「先切焦點、再點下去」，鍵盤才會每次都出來。 */
+    override fun focusDisplay(displayId: Int) {
+        val m = atms.javaClass.methods.firstOrNull { it.name == "focusTopTask" && it.parameterTypes.size == 1 }
+        if (m != null && runCatching { m.invoke(atms, displayId) }.isSuccess) return
+        TaskParser.parse(exec("am stack list")).firstOrNull { it.display == displayId }?.let { focus(it.id) }
+    }
+
     override fun destroy() {
         displays.values.forEach { runCatching { it.release() } }
         exitProcess(0)

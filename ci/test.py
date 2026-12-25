@@ -68,7 +68,7 @@ sh('am start -n tw.local.player/.P'); time.sleep(8); pl('全螢幕')
 sh('monkey -p %s -c android.intent.category.LAUNCHER 1'%C); time.sleep(8); pl('離開後')
 x,y=corner(); swipe(x,y,x-300,y-200); time.sleep(12); order('打開後'); shot('02_open'); pl('小窗')
 bad=0
-for n in range(12):
+for n in range(16):
     who=C if n%2==0 else D
     if n: ptap(who); time.sleep(1.5 if n<6 else .5)
     m=lay()[who]; sh(f'input -d 0 tap {m[0]+400} {m[1]+60}'); time.sleep(3); r=kb(); print('⌨',n,who,r[:2],flush=True)
@@ -76,11 +76,11 @@ for n in range(12):
     else:
         if n==3: shot('kb_ok')
         swipe(3,800,500,800,150); time.sleep(1.5)
-print('⌨ 沒出現',bad,'/ 12'); pl('打字後')
-sh('settings put system screen_off_timeout 30000')
+print('⌨ 沒出現',bad,'/ 16'); pl('打字後')
+sh('settings put system screen_off_timeout 30000; svc power stayon false; dumpsys battery unplug'); print(sh('dumpsys power | grep -iE "WAKE_LOCK|mStayOn|mWakefulness="'))
 for k in range(12): time.sleep(15); pl('小窗不碰 %d 秒'%((k+1)*15))
 shot('05_after'); sh('input keyevent 224'); time.sleep(2); pl('叫醒後')
 sh('input keyboard -d 0 keyevent 3'); time.sleep(3); pl('回桌面')
 for k in range(6): time.sleep(15); pl('桌面 %d 秒'%((k+1)*15))
 print(subprocess.run("adb logcat -d -s Player:I | cut -c7-200",shell=True,capture_output=True,text=True).stdout)
-sh('input keyevent 224'); sh('am start -n tw.local.workbench/.MainActivity'); time.sleep(3); shot('06_main')
+

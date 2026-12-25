@@ -15,5 +15,6 @@ interface IRemote {
     void focus(int taskId) = 8;
     void park(int displayId) = 9;
     String report() = 10;
+    oneway void focusDisplay(int displayId) = 11;
     void destroy() = 16777114;
 }
