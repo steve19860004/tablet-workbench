@@ -35,4 +35,14 @@ RootTask id=1 bounds=[0,0][2560,1600] displayId=0 userId=0
         assertEquals(TaskInfo(41, "com.android.chrome", 7, true, "standard"), l[0])
         assertEquals(TaskInfo(30, "com.zui.launcher", 0, false, "home"), l[1])
     }
+
+    @Test fun searchRanksByName() {
+        val a = listOf("Google Play 遊戲" to "com.google.play.games", "寶寶巴士世界" to "com.sinyee.babybus",
+            "LINE" to "jp.naver.line.android", "Online Shop" to "a.b", "YouTube" to "com.google.android.youtube")
+        assertEquals(listOf(0, 1, 2, 3, 4), AppSearch.rank(a, " "))
+        assertEquals(listOf(2, 3), AppSearch.rank(a, "line"))
+        assertEquals(listOf(1), AppSearch.rank(a, "巴士"))
+        assertEquals(listOf(0, 4), AppSearch.rank(a, "Goo gle"))
+        assertEquals(emptyList<Int>(), AppSearch.rank(a, "zzz"))
+    }
 }

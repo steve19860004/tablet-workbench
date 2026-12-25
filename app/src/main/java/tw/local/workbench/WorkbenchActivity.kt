@@ -617,15 +617,40 @@ class WorkbenchActivity : Activity() {
             background = GradientDrawable().apply { setColor(0xFF26323B.toInt()); cornerRadius = Hub.dp(20).toFloat() }
             val q = Hub.dp(18); setPadding(q, q, q, q)
         }
-        card.addView(TextView(this).apply { text = "加入 App"; textSize = 20f; setTextColor(Color.WHITE)
-            setPadding(Hub.dp(6), 0, 0, Hub.dp(12)) })
+        val search = EditText(this).apply {
+            hint = "搜尋 App"; textSize = 17f; setTextColor(Color.WHITE); setHintTextColor(0x99FFFFFF.toInt())
+            background = GradientDrawable().apply { setColor(0x1FFFFFFF); cornerRadius = Hub.dp(24).toFloat() }
+            setPadding(Hub.dp(20), 0, Hub.dp(20), 0)
+            isSingleLine = true
+            inputType = android.text.InputType.TYPE_CLASS_TEXT
+            imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH or
+                android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI
+        }
+        card.addView(search, LinearLayout.LayoutParams(-1, Hub.dp(48)).apply { bottomMargin = Hub.dp(16) })
+        val none = TextView(this).apply {
+            text = "找不到這個 App"; textSize = 16f; setTextColor(0xB3FFFFFF.toInt()); gravity = Gravity.CENTER
+        }
         val grid = GridView(this).apply {
             columnWidth = Hub.dp(92); numColumns = GridView.AUTO_FIT; stretchMode = GridView.STRETCH_SPACING_UNIFORM
             verticalSpacing = Hub.dp(14); isVerticalScrollBarEnabled = false
         }
-        card.addView(grid, LinearLayout.LayoutParams(-1, 0, 1f))
-        dim.addView(card, FrameLayout.LayoutParams(
-            minOf(root.width * 8 / 10, Hub.dp(720)), minOf(root.height * 8 / 10, Hub.dp(620)), Gravity.CENTER))
+        val body = FrameLayout(this)
+        body.addView(grid, FrameLayout.LayoutParams(-1, -1))
+        body.addView(none, FrameLayout.LayoutParams(-1, Hub.dp(80)))
+        none.visibility = View.GONE
+        card.addView(body, LinearLayout.LayoutParams(-1, 0, 1f))
+        // 鍵盤跳出來時，把清單縮短到鍵盤上面，結果才不會被蓋住
+        fun size(ins: WindowInsets?): FrameLayout.LayoutParams {
+            val bars = ins?.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout()) ?: Insets.NONE
+            val ime = ins?.getInsets(WindowInsets.Type.ime())?.bottom ?: 0
+            val top = bars.top + Hub.dp(12)
+            val room = root.height - top - maxOf(ime, bars.bottom) - Hub.dp(12)
+            val h = if (ime > bars.bottom) room else minOf(room, Hub.dp(620))
+            return FrameLayout.LayoutParams(minOf(root.width * 8 / 10, Hub.dp(720)), h, Gravity.TOP or Gravity.CENTER_HORIZONTAL)
+                .apply { topMargin = top + (room - h) / 2 }
+        }
+        dim.addView(card, size(root.rootWindowInsets))
+        dim.setOnApplyWindowInsetsListener { _, i -> card.layoutParams = size(i); i }
         openLayer(dim)
         val used = panes.map { it.pkg }.toSet()
         Thread {
@@ -636,13 +661,37 @@ class WorkbenchActivity : Activity() {
                 .filter { it.packageName != packageName && it.packageName !in used }
                 .map { Item(it.packageName, it.loadLabel(packageManager).toString(), it.loadIcon(packageManager)) }
                 .sortedWith(compareBy({ i -> recent.indexOf(i.pkg).let { if (it < 0) 999 else it } }, { it.name })).toList()
-            Hub.ui.post { if (picker === dim) grid.adapter = Apps(list) }
+            Hub.ui.post {
+                if (picker !== dim) return@post
+                fun filter() {
+                    val hit = search(list, search.text.toString())
+                    grid.adapter = Apps(hit)
+                    none.visibility = if (hit.isEmpty()) View.VISIBLE else View.GONE
+                }
+                search.addTextChangedListener(object : android.text.TextWatcher {
+                    override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                    override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                    override fun afterTextChanged(s: android.text.Editable?) = filter()
+                })
+                filter()
+            }
         }.start()
-        grid.setOnItemClickListener { a, _, i, _ ->
-            val it = a.getItemAtPosition(i) as Item
+        fun choose(i: Int) {
+            val it = grid.adapter?.takeIf { a -> i < a.count }?.getItem(i) as? Item ?: return
             closePicker()
             openNew(it.pkg)
         }
+        grid.setOnItemClickListener { _, _, i, _ -> choose(i) }
+        // 按鍵盤上的「搜尋」直接開第一個
+        search.setOnEditorActionListener { _, _, e ->
+            if (e == null || e.action == KeyEvent.ACTION_DOWN) { if (search.text.isNotBlank()) choose(0) }
+            true
+        }
+    }
+
+    private fun search(all: List<Item>, text: String): List<Item> {
+        val order = AppSearch.rank(all.map { it.name to it.pkg }, text)
+        return order.map { all[it] }
     }
 
     /** 新加的 App 直接放主位，原本的主視窗退到小窗。 */
@@ -655,7 +704,11 @@ class WorkbenchActivity : Activity() {
     private fun closePicker() {
         val v = picker ?: return
         picker = null
+        getSystemService(android.view.inputmethod.InputMethodManager::class.java)
+            .hideSoftInputFromWindow(root.windowToken, 0)
+        root.findFocus()?.clearFocus()
         glass?.show(true)
+        focusMain()
         v.animate().alpha(0f).setDuration(140).withEndAction { root.removeView(v) }.start()
         if (panes.isEmpty()) root.post { if (panes.isEmpty() && !leaving) finish() }
     }

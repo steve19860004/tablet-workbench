@@ -70,3 +70,23 @@ object TaskParser {
         return out
     }
 }
+
+/** 選 App 時的搜尋：名稱開頭符合的排最前面，再來是名稱裡有的，最後才比對套件名稱。 */
+object AppSearch {
+    private fun norm(s: String) = s.lowercase().filterNot { it.isWhitespace() }
+
+    fun rank(apps: List<Pair<String, String>>, text: String): List<Int> {
+        val q = norm(text)
+        if (q.isEmpty()) return apps.indices.toList()
+        return apps.indices.mapNotNull { i ->
+            val name = norm(apps[i].first)
+            val score = when {
+                name.startsWith(q) -> 0
+                name.contains(q) -> 1
+                q.length >= 3 && apps[i].second.lowercase().contains(q) -> 2
+                else -> return@mapNotNull null
+            }
+            i to score
+        }.sortedBy { it.second }.map { it.first }
+    }
+}
